@@ -220,8 +220,9 @@ check_outcome() {
   local branch=$1 doc=$2 dir sec target n=0 es sha hash p changed ex
   dir=$(evidence_dir "$branch")
   sec=$(section_of "$doc" "成果驗收")
-  # 明確聲明沒有使用者看得到的變化時不需要證據。聲明是否合理由審查員判斷。
-  if printf '%s\n' "$sec" | grep -qF -- "$NO_OUTCOME"; then return 0; fi
+  # 明確聲明沒有使用者看得到的變化時不需要證據。聲明要自成一行的開頭，在句子裡引述不算。
+  # 聲明是否合理由審查員判斷。
+  if printf '%s\n' "$sec" | grep -q -- "^[[:space:]]*${NO_OUTCOME}"; then return 0; fi
 
   while IFS= read -r target; do
     case "$target" in

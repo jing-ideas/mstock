@@ -50,7 +50,7 @@ commit() { git add -A && git commit -q -m "$1"; }
 
 # 寫一份 MR 說明。「filled」是齊全的版本，其餘每一種都只比它少一樣東西，
 # 這樣每條蓋章規則都被單獨測到。齊全的版本聲明沒有看得見的成果，所以不需要證據；
-# 成果證據的規則另外用 linked、noevidence、brokenlink 三種寫法來測。
+# 成果證據的規則另外用 linked、noevidence、quoted、brokenlink 四種寫法來測。
 write_doc() {  # write_doc <寫法> [缺少的章節標題]
   local v=$1 missing=${2:-}
   mkdir -p docs/mr
@@ -63,6 +63,7 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
       linked)     echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |" ;;
       brokenlink) echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/missing.png) | 卡片在右上角 |" ;;
       noevidence) echo "| 1 | 首頁多一張卡片 | 我看過了，沒問題 | 卡片在右上角 |" ;;
+      quoted)     echo "| 1 | 首頁多一張卡片 | 沒有成果時才寫「使用者看得到的變化：無」 | 卡片在右上角 |" ;;
       *)          echo "使用者看得到的變化：無。理由：只調整內部結構。" ;;
     esac
     heading 5 正確性驗證
@@ -144,6 +145,8 @@ expect_mark ok   "內容齊全，且聲明沒有看得見的成果時，可以�
 # --- 蓋章的條件：成果證據
 write_doc noevidence; commit "doc 沒附證據"
 expect_mark fail "成果驗收沒有附證據，也沒有聲明無成果，不能蓋章"
+write_doc quoted; commit "doc 只是引述了無成果的那句話"
+expect_mark fail "在句子裡引述「使用者看得到的變化：無」不算聲明，不能蓋章"
 write_doc brokenlink; commit "doc 連到不存在的檔案"
 expect_mark fail "證據連結指向不存在的檔案不能蓋章"
 
