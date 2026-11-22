@@ -31,9 +31,9 @@ expect_shot() {  # expect_shot <情境說明> <shot.py 的參數…>：應該拍
 expect_refusal() {  # expect_refusal <情境說明> <訊息應包含的文字> <shot.py 的參數…>：應該拒絕，且不留下圖檔
   local name=$1 needle=$2; shift 2
   echo "舊圖" > "$out"
-  if shot "$@"; then bad "$name（應該失敗卻成功了）"
-  elif [ -e "$out" ] || [ -e "$out.part" ]; then bad "$name（失敗後還留著圖檔）"
-  elif ! grep -qF -- "$needle" "$log"; then bad "$name（訊息裡沒有「$needle」）"
+  if shot "$@"; then bad "${name}（應該失敗卻成功了）"
+  elif [ -e "$out" ] || [ -e "$out.part" ]; then bad "${name}（失敗後還留著圖檔）"
+  elif ! grep -qF -- "$needle" "$log"; then bad "${name}（訊息裡沒有「${needle}」）"
   else ok; fi
 }
 expect_height() {  # expect_height <情境說明> <比較：-eq|-gt|-lt> <高度>：檢查剛拍的圖

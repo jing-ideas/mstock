@@ -31,6 +31,21 @@ elif [ -f .claude/hooks/mr-gate.test.sh ]; then
   else bad "關卡自我測試沒有通過"; printf '%s\n' "$out" | show; fi
 fi
 
+# ------------------------------------------------------------ Shell 腳本的寫法
+section "Shell 腳本"
+
+# macOS 內建的 bash 3.2 會把緊接在變數名後面的中文字（的第一個位元組）當成變數名的一部分，
+# 於是變數名後面緊接全形括號或中文字時，會變成讀取一個不存在的變數。這種錯只有走到那一行
+# 才會發作，而那一行通常是平常走不到的錯誤處理，所以用機器擋。正確寫法是 "${name}（…"。
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  hits=$(LC_ALL=C git grep --untracked -nIE -e '\$[A-Za-z_][A-Za-z0-9_]*[^ -~[:space:]]' \
+           -- '*.sh' '.claude/mr.conf' 2>/dev/null)
+  if [ -z "$hits" ]; then ok "變數名後面沒有直接接中文字"
+  else bad "變數名後面直接接了中文字，請改用 \${名稱} 的寫法"; printf '%s\n' "$hits" | cut -c1-120 | show; fi
+else
+  skip "Shell 腳本檢查" "這裡不是 git 版本庫"
+fi
+
 # ------------------------------------------------------------ 機密與私人資料
 section "機密與私人資料"
 

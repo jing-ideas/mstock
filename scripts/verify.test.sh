@@ -64,5 +64,12 @@ expect fail "關卡被從設定檔拿掉"
 fresh; echo '{ 壞掉的 json' > .claude/settings.json
 expect fail "設定檔格式壞掉"
 
+# 違規的寫法在執行時才組出來，避免這支測試檔本身被掃描到。
+fresh; printf 'name=x; echo "$%s%s"\n' name '（說明）' > tool.sh
+expect fail "Shell 腳本裡變數名後面直接接中文字"
+
+fresh; printf 'name=x; echo "${%s}%s"\n' name '（說明）' > tool.sh
+expect pass "變數名用大括號包住再接中文字，應該通過"
+
 printf 'verify.sh 守衛測試：%d 項通過，%d 項不符\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

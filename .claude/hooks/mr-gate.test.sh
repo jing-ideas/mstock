@@ -39,26 +39,30 @@ expect() {  # expect <預期> <情境說明> <指令>
 # 被拒絕的情境一律要指定「理由」：關卡印出的訊息必須包含這段文字。
 # 只看結束碼不夠，因為同一份輸入可能被另一條規則擋下，原本要測的那條規則壞了也看不出來。
 expect_mode() {  # expect_mode <mark|evidence> <ok|fail> <情境說明> [理由]
-  local code msg
+  local code msg why=""
   msg=$(bash "$gate" "$1" 2>&1); code=$?
-  if [ "$2" = fail ] && [ -z "${4:-}" ]; then
-    failed=$((failed + 1)); printf '  不符  %s：這個情境沒有指定被拒絕的理由\n' "$3"
-  elif [ "$2" = ok ] && [ "$code" -ne 0 ]; then
-    failed=$((failed + 1)); printf '  不符  %s：預期 ok，實際結束碼 %s\n' "$3" "$code"
-  elif [ "$2" = fail ] && [ "$code" -eq 0 ]; then
-    failed=$((failed + 1)); printf '  不符  %s：預期 fail，實際結束碼 0\n' "$3"
-  elif [ "$2" = fail ] && ! printf '%s' "$msg" | grep -qF -- "$4"; then
-    failed=$((failed + 1)); printf '  不符  %s：被拒絕了，但理由不是「%s」\n' "$3" "$4"
-  else pass=$((pass + 1)); fi
+  if [ "$2" = ok ]; then
+    [ "$code" -eq 0 ] || why="預期 ok，實際結束碼 ${code}"
+  elif [ -z "${4:-}" ]; then why="這個情境沒有指定被拒絕的理由"
+  elif [ "$code" -eq 0 ]; then why="預期 fail，實際結束碼 0"
+  elif ! printf '%s' "$msg" | grep -qF -- "$4"; then why="被拒絕了，但理由不是「${4}」"
+  fi
+  if [ -z "$why" ]; then pass=$((pass + 1))
+  else failed=$((failed + 1)); printf '  不符  %s：%s\n' "$3" "$why"; fi
 }
 expect_mark()     { expect_mode mark "$@"; }
 expect_evidence() { expect_mode evidence "$@"; }
+
+expect_same() {  # expect_same <情境說明> <實際> <預期>
+  if [ "$2" = "$3" ]; then pass=$((pass + 1))
+  else failed=$((failed + 1)); printf '  不符  %s：實際是「%s」\n' "$1" "$2"; fi
+}
 
 commit() { git add -A && git commit -q -m "$1"; }
 
 # 寫一份 MR 說明。「filled」是齊全的版本，其餘每一種都只比它少一樣東西，
 # 這樣每條蓋章規則都被單獨測到。齊全的版本聲明沒有看得見的成果，所以不需要證據；
-# 成果證據的規則另外用 linked、noevidence、quoted、brokenlink、extralink、scriptonly 來測。
+# 成果證據的規則另外用 linked 與它的幾種變形來測。
 write_doc() {  # write_doc <寫法> [缺少的章節標題]
   local v=$1 missing=${2:-}
   mkdir -p docs/mr
@@ -72,6 +76,8 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
       brokenlink) echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/missing.png) | 卡片在右上角 |" ;;
       extralink)  echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |"
                   echo "| 2 | 持倉頁多一欄 | ![持倉](feat-x/missing.png) | 欄位在最右邊 |" ;;
+      manuallink) echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |"
+                  echo "| 2 | 持倉頁多一欄 | ![持倉](feat-x/manual.png) | 欄位在最右邊 |" ;;
       scriptonly) echo "| 1 | 首頁多一張卡片 | [驗收腳本](feat-x/accept.sh) | 腳本跑得過 |" ;;
       noevidence) echo "| 1 | 首頁多一張卡片 | 我看過了，沒問題 | 卡片在右上角 |" ;;
       quoted)     echo "| 1 | 首頁多一張卡片 | 沒有成果時才寫「使用者看得到的變化：無」 | 卡片在右上角 |" ;;
@@ -88,19 +94,26 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
     heading 6 這些檢查抓不到什麼
     heading 7 需要你親自看或驗證的
     heading 8 自審結果
-    [ "$v" = noresult ] || echo "共 2 個發現：已修 2"
-    heading 9 風險與還原
+    case "$v" in noresult|misplaced) ;; *) echo "共 2 個發現：已修 2" ;; esac
+    if [ "$v" = misplaced ]; then
+      # 別的章節的標題裡提到「自審結果」，結果寫在那一節底下：不算數。
+      echo "## 9. 風險與還原（自審結果見上）"
+      echo "沒有發現"
+    else
+      heading 9 風險與還原
+    fi
   } > docs/mr/feat-x.md
 }
 
 # 寫一支驗收腳本。它會收到輸出目錄作為第一個參數。
-write_accept() {  # write_accept <ok|fail|nothing|outside>
+write_accept() {  # write_accept <ok|fail|nothing|outside|selfname>
   mkdir -p docs/mr/feat-x
   case "$1" in
     ok)      echo 'echo "首頁截圖" > "$1/home.png"' ;;
-    fail)    echo 'echo "首頁截圖" > "$1/home.png"; exit 1' ;;
+    fail)    echo 'echo "寫到一半的半成品" > "$1/home.png"; exit 1' ;;
     nothing) echo 'true' ;;
     outside) echo 'echo "首頁截圖" > "$1/home.png"; echo 弄髒 > stray.txt' ;;
+    selfname) echo 'echo "首頁截圖" > "$1/home.png"; echo true > "$1/accept.sh"' ;;
   esac > docs/mr/feat-x/accept.sh
 }
 
@@ -148,12 +161,14 @@ for title in 正確性驗證 這些檢查抓不到什麼 需要你親自看或�
 done
 write_doc noresult; commit "doc 沒寫自審結果"
 expect_mark fail "自審結果沒寫在自己的章節裡不能蓋章" "沒有寫結果"
+write_doc misplaced; commit "doc 把結果寫在別的章節"
+expect_mark fail "結果寫在標題提到「自審結果」的別的章節裡，不能蓋章" "沒有寫結果"
 write_doc filled
 expect_mark fail "有未提交的變更不能蓋章" "還有未提交的變更"
 commit "doc 填好"
 expect_mark ok   "內容齊全，且聲明沒有看得見的成果時，可以蓋章"
 
-# --- 蓋章的條件：成果證據
+# --- 蓋章的條件：成果驗收一節要附證據
 write_doc noevidence; commit "doc 沒附證據"
 expect_mark fail "成果驗收沒有附證據，也沒有聲明無成果，不能蓋章" "沒有附上成果證據"
 write_doc quoted; commit "doc 只是引述了無成果的那句話"
@@ -161,15 +176,18 @@ expect_mark fail "在句子裡引述「使用者看得到的變化：無」不�
 write_doc brokenlink; commit "doc 連到不存在的檔案"
 expect_mark fail "證據連結指向不存在的檔案不能蓋章" "連結指向不存在"
 
+# --- 取得證據的條件
 write_doc linked
 expect_evidence fail "沒有驗收腳本不能取得證據" "找不到驗收腳本"
 write_accept fail
 expect_evidence fail "驗收腳本失敗時不記錄證據" "驗收腳本執行失敗"
-write_accept nothing; rm -f docs/mr/feat-x/home.png
+write_accept nothing
 expect_evidence fail "驗收腳本沒有產生任何檔案時不記錄證據" "沒有產生任何檔案"
 write_accept outside
-expect_evidence fail "驗收腳本改動了證據資料夾以外的檔案時不記錄證據" "以外的檔案"
+expect_evidence fail "驗收腳本改動了別處的檔案時不記錄證據" "以外的檔案"
 rm -f stray.txt
+write_accept selfname
+expect_evidence fail "驗收腳本產生了會蓋掉自己的檔案時不記錄證據" "與自己同名"
 write_accept ok
 echo 改到一半 >> b.txt
 expect_evidence fail "程式還有未提交的變更時不能取得證據" "請先提交"
@@ -178,14 +196,30 @@ git checkout -q -- b.txt
 echo "自己放進去的圖" > docs/mr/feat-x/home.png; commit "證據不是由關卡取得"
 expect_mark fail "證據檔存在，但不是透過關卡取得的，不能蓋章" "不是透過關卡取得"
 
-echo "舊圖" > docs/mr/feat-x/old.png; touch -t 202001010000 docs/mr/feat-x/old.png
-expect_evidence fail "證據資料夾裡有不是這次產生的檔案時不記錄證據" "不是這次驗收腳本產生的"
+echo "舊圖" > docs/mr/feat-x/old.png
+expect_evidence fail "證據資料夾裡有這次沒產出的檔案時不記錄證據" "不是這次驗收腳本產生的"
 rm -f docs/mr/feat-x/old.png
 
 expect_evidence ok "條件齊全時可以取得證據"
+expect_same "取得證據後，證據檔的內容是驗收腳本這次產出的" "$(cat docs/mr/feat-x/home.png)" "首頁截圖"
 commit "取得證據"
 expect_mark ok   "證據來自目前的程式時可以蓋章"
 
+write_accept fail
+expect_evidence fail "驗收腳本後來壞了，再次取得證據失敗" "驗收腳本執行失敗"
+expect_same "驗收腳本中途失敗時，原有的證據原封不動" "$(cat docs/mr/feat-x/home.png)" "首頁截圖"
+write_accept ok
+
+# --- 證據資料夾的內容必須與關卡取得時相同
+echo "偷改過的圖" > docs/mr/feat-x/home.png; commit "手改證據檔"
+expect_mark fail "取得證據之後手改了證據檔，不能蓋章" "內容與關卡取得證據時不同"
+expect_evidence ok "重新取得證據，蓋掉手改的內容"
+commit "重新取得證據"
+expect_mark ok   "重新取得之後可以蓋章"
+
+echo "手放的圖" > docs/mr/feat-x/manual.png; write_doc manuallink; commit "手放一個檔案並連過去"
+expect_mark fail "連到手放進去、驗收腳本從未產生的檔案，不能蓋章" "內容與關卡取得證據時不同"
+rm -f docs/mr/feat-x/manual.png
 write_doc extralink; commit "doc 多了一個壞掉的連結"
 expect_mark fail "證據齊全，但說明裡另有一個連結指向不存在的檔案，不能蓋章" "連結指向不存在"
 write_doc scriptonly; commit "doc 只連到驗收腳本"
@@ -193,20 +227,35 @@ expect_mark fail "只連到驗收腳本本身不算附了證據，不能蓋章" 
 write_doc linked; commit "doc 改回來"
 expect_mark ok   "改回正確的連結之後可以蓋章"
 
-mkdir -p docs/review; echo 紀錄 >> docs/review/log.md; commit "只改文件"
-expect_mark ok   "取得證據之後只改文件，證據仍然有效"
+echo '# 多拍一頁' >> docs/mr/feat-x/accept.sh; commit "改了驗收腳本"
+expect_mark fail "驗收腳本在取得證據之後改過，不能蓋章" "內容與關卡取得證據時不同"
+expect_evidence ok "驗收腳本改過之後重新取得證據"
+expect_mark ok   "重新取得之後可以蓋章"
 
+# --- 取得證據之後程式不能再改；哪些路徑不算程式，由專案明列
+echo "補充說明" >> docs/mr/feat-x.md; commit "只改 MR 說明"
+expect_mark ok   "取得證據之後只改 MR 說明，證據仍然有效"
+
+mkdir -p docs/review; echo 紀錄 >> docs/review/log.md; commit "改了別的文件"
+expect_mark fail "預設設定下，MR 說明目錄以外的文件改過也算過時" "又改過"
+
+mkdir -p .claude; echo 'NEUTRAL_PATHS="docs/** *.md"' > .claude/mr.conf; commit "專案設定：列出不影響產品的路徑"
+expect_evidence ok "加上專案設定後重新取得證據"
+echo 紀錄 >> docs/review/log.md; echo 說明 > README.md; commit "只改專案列出的文件"
+expect_mark ok   "專案設定列出的路徑改過，證據仍然有效"
+mkdir -p src/report; echo 樣板 > src/report/daily.md; commit "改了程式目錄裡的 Markdown"
+expect_mark fail "程式目錄裡的 Markdown 不在專案列出的路徑內，改過就算過時" "又改過"
+
+expect_evidence ok "程式改過之後重新取得證據"
+expect_mark ok   "重新取得證據之後可以蓋章"
 echo c > c.txt; commit "取得證據之後又改程式"
 expect_mark fail "取得證據之後程式又改過，不能蓋章" "又改過"
 expect_evidence ok "程式改過之後重新取得證據"
-expect_mark ok   "重新取得證據之後可以蓋章"
 
-echo '# 多拍一頁' >> docs/mr/feat-x/accept.sh; commit "改了驗收腳本"
-expect_mark fail "驗收腳本在取得證據之後改過，不能蓋章" "驗收腳本在取得證據之後改過"
-expect_evidence ok "驗收腳本改過之後重新取得證據"
-
-git commit -q --amend -m "改寫了取得證據時的那個提交"
-expect_mark fail "證據對應的提交被改寫後，不能蓋章" "已不在這個分支的歷史上"
+git commit -q --amend -m "只改寫提交訊息"
+expect_mark ok   "只改寫提交訊息、內容沒變時，證據仍然有效"
+echo e > e.txt; git add -A; git commit -q --amend -m "改寫提交並夾帶程式變更"
+expect_mark fail "改寫提交時夾帶了程式變更，不能蓋章" "又改過"
 expect_evidence ok "提交被改寫之後重新取得證據"
 
 # --- 蓋章後
