@@ -1,0 +1,20 @@
+# 金鑰與私人設定：絕不提交
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# 執行產物：資料庫、報告、執行紀錄
+data/
+reports/
+logs/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# 系統
+.DS_Store
