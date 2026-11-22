@@ -57,7 +57,7 @@
 | --- | --- | --- |
 | `providers/` 轉接器 | 用錄製的回應測試格式轉換；速率限制與重試用假時鐘測試；用真實金鑰執行一次 `check` | 測試輸出；`check` 的輸出（遮蔽金鑰） |
 | `storage/`、`migrations/` | 從空資料庫完整遷移；用既有資料庫的副本升級；同一筆資料寫兩次不重複 | 測試輸出；遷移前後各表的列數 |
-| `engine/metrics` 指標 | 手算對照：小型固定資料，預期值的算式寫在測試註解裡；邊界：歷史不足、零成交量、拆股日。屬高風險，做反向檢查 | 測試名稱與輸出；反向檢查結果 |
+| `engine/metrics` 指標 | 手算對照：小型固定資料，預期值的算式寫在測試註解裡；邊界：歷史不足、零成交量、拆股日。屬高風險，做反向檢查：每個公式在反向檢查清單裡至少一項，用 `mutate.py` 跑 | 測試名稱與輸出；反向檢查結果 |
 | `engine/rules_*` 規則 | 每條規則三種案例：剛好觸發、剛好不觸發、資料不足；改門檻或規則時附 `replay --summary` 的前後對比 | 測試輸出；前後對比表 |
 | `pipeline/` 每日流程 | 用 `fake` 資料源跑完整流程；跑兩次不重複；跳過兩天後自動補齊；單一資料源失敗時流程不中斷 | 指令輸出；各表列數 |
 | 時間與交易日曆 | 夏令時間切換日、提早收盤日、休市日各一個案例 | 測試輸出 |
@@ -67,7 +67,7 @@
 | `report/` 報告 | 用固定資料產出日報，與預期檔案比對 | 比對結果無差異 |
 | 設定檔驗證 | 寫錯的設定檔會得到中文錯誤訊息，並指出位置 | 指令輸出 |
 | 相依套件 | 說明為什麼需要；確認維護狀況與授權。升級 Streamlit 時，用專案的版本重跑截圖工具的測試：`SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | 寫在 MR 說明；測試輸出 |
-| 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；用反向檢查確認情境有效 | 指令輸出 |
+| 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項，並用 `python3 .claude/skills/mr/mutate.py` 跑過：`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/shot.mutations.json`、`scripts/verify.mutations.json` | 指令輸出 |
 
 ## 需要使用者親自驗證的事
 

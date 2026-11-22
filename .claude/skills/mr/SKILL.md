@@ -78,7 +78,7 @@ argument-hint: "[start <任務說明> | finish]"
   - 有遠端：執行 `git remote set-head origin -a`。
   - 還沒有遠端：暫時建立 `git symbolic-ref refs/remotes/origin/HEAD refs/heads/<主分支>`，審查完用 `git symbolic-ref --delete refs/remotes/origin/HEAD` 移除。
 - `verification-auditor` 用 Agent 工具啟動，這是本專案設定的流程。交給它 MR 說明的路徑與主分支名稱，其餘讓它自己讀。它會自己打開截圖來看。高風險時明確要求它做反向檢查。
-- 審查員回來後執行 `git status --porcelain`。若不是空的，代表反向檢查留下了暫時的修改，用 `git checkout -- .` 還原。
+- 審查員的反向檢查是在暫存副本裡做的，不應該動到工作區。它回來後仍執行一次 `git status --porcelain` 確認是空的；不是空的話先看清楚多了什麼，再決定怎麼處理。
 
 ### C4. 處理發現
 

@@ -1,11 +1,11 @@
 ## 功能還沒做：頁面上沒有「量比」，卻要求截圖裡要看得到量比
-$ shot.py "<示範頁面>?case=before" 輸出.png --streamlit --expect-text 量比
+$ shot.py "<示範頁面>?case=before" 輸出.png --expect-text 量比
 截圖失敗：<示範頁面>?case=before
   畫面上看不到預期的文字：量比
 （結束碼不是 0，沒有產生圖檔）
 
 ## 頁面壞掉：程式丟出了沒有處理的錯誤
-$ shot.py "<示範頁面>?case=broken" 輸出.png --streamlit
+$ shot.py "<示範頁面>?case=broken" 輸出.png --expect-text 示範錯誤
 截圖失敗：<示範頁面>?case=broken
   頁面上有未處理的錯誤：ValueError: 示範錯誤：故意讓頁面壞掉
 （結束碼不是 0，沒有產生圖檔）

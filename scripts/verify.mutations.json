@@ -1,0 +1,50 @@
+{
+  "說明": "基線檢查的反向檢查清單。這是專案層的檔案；目前只涵蓋審查機制用到的守衛。",
+  "source": "scripts/verify.sh",
+  "copy": [
+    "scripts/verify.test.sh",
+    ".claude/settings.json",
+    ".claude/hooks/mr-gate.sh",
+    ".claude/hooks/mr-gate.test.sh",
+    ".gitignore"
+  ],
+  "test": [
+    "bash",
+    "scripts/verify.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "Shell 寫法守衛不看任何檔案",
+      "replace": [
+        [
+          "-- '*.sh' '.claude/mr.conf' 2>&1); rc=$?",
+          "-- '*.nothing' 2>&1); rc=$?"
+        ]
+      ]
+    },
+    {
+      "name": "列不出檔案時當成沒事",
+      "replace": [
+        [
+          "bad \"無法列出版本庫的檔案\"; printf",
+          ": \"無法列出版本庫的檔案\"; printf"
+        ]
+      ]
+    },
+    {
+      "name": "搜尋出錯時當成沒有違規",
+      "replace": [
+        [
+          "else bad \"Shell 腳本檢查本身執行失敗\"",
+          "else ok \"Shell 腳本檢查本身執行失敗\""
+        ],
+        [
+          "else bad \"金鑰掃描本身執行失敗\"",
+          "else ok \"金鑰掃描本身執行失敗\""
+        ]
+      ]
+    }
+  ]
+}
