@@ -21,7 +21,7 @@ trap 'serve_stop; rm -rf "$work"' EXIT
 
 shot() { uv run --quiet "$mr/shot.py" "$@"; }
 
-serve_streamlit "$mr/testdata/demo_app.py" "$work/server.log" --with streamlit --with plotly --with pandas
+serve_streamlit "$mr/testdata/demo_app.py" "$work/server.log" --with-requirements "$mr/testdata/requirements.txt"
 app=$SERVE_URL
 
 # ---------------------------------------------------------------- 一、看板截圖

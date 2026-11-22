@@ -68,10 +68,26 @@ evidence_tree() {
 }
 
 # 從標準輸入的 Markdown 取出所有相對連結（含圖片）的目標，一行一個。網址與頁內錨點不算。
+# 目標取到第一個空白為止，所以 ![圖](路徑 "標題") 這種帶標題的寫法也抓得到。
 doc_links() {
-  grep -oE '\]\([^)[:space:]]+\)' | sed -e 's/^](//' -e 's/)$//' -e 's/[#?].*$//' -e 's|^\./||' \
+  grep -oE '\]\([^)]*\)' \
+    | sed -e 's/^](//' -e 's/)$//' -e 's/^[[:space:]]*<\{0,1\}//' -e 's/[[:space:]>].*$//' \
+          -e 's/[#?].*$//' -e 's|^\./||' \
     | grep -Ev '^([a-zA-Z][a-zA-Z0-9+.-]*:|$)' || true
 }
+
+# 連結目標是不是證據資料夾裡的檔案。驗收腳本本身、資料夾本身、含 .. 的路徑都不算。
+is_evidence_link() {  # is_evidence_link <分支名換成連字號後的資料夾名> <連結目標>
+  case "$2" in
+    *..*) return 1 ;;
+    "$1/${ACCEPT_SCRIPT}") return 1 ;;
+    "$1"/?*) return 0 ;;
+  esac
+  return 1
+}
+
+# 證據資料夾裡 git 會收進版本庫的檔案（已追蹤的，加上未追蹤且沒被忽略的），一行一個。
+evidence_files() { git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "$1"; }
 
 # 工作區中，MR 說明目錄以外的未提交變更。
 dirty_outside_docs() { git status --porcelain --untracked-files=all -- . ":(exclude)${MR_DOC_DIR}"; }
@@ -188,7 +204,7 @@ hook() {
 
 evidence() {
   enter_repo "$PWD" || die "這裡不是 git 版本庫"
-  local branch dir script stage rc=0 leftover tree
+  local branch dir script stage rc=0 leftover ignored tree top=$PWD
   branch=$(git symbolic-ref --short -q HEAD) || die "目前不在任何分支上"
   [ "$branch" != "$MAIN_BRANCH" ] || die "目前在 ${MAIN_BRANCH} 上。成果證據只用於功能分支。"
   dir=$(evidence_dir "$branch"); script="${dir}/${ACCEPT_SCRIPT}"
@@ -206,9 +222,18 @@ evidence() {
   [ -n "$(find "$stage" -type f | head -n 1)" ] || give_up "驗收腳本沒有產生任何檔案。"
   [ ! -e "${stage}/${ACCEPT_SCRIPT}" ] || give_up "驗收腳本產生了與自己同名的檔案（${ACCEPT_SCRIPT}）。"
 
+  # 會被 .gitignore 忽略的證據檔無法提交，等於沒有證據。
+  ignored=$(cd "$stage" && find . -type f | while IFS= read -r f; do
+              git -C "$top" check-ignore -q -- "${dir}/${f#./}" && printf '%s/%s\n' "$dir" "${f#./}"; done)
+  if [ -n "$ignored" ]; then
+    say "$ignored"
+    give_up "上面這些證據檔會被 .gitignore 忽略，無法提交。請換個檔名或資料夾名。"
+  fi
+
   # 資料夾裡原有、這次卻沒有產出的檔案，不是可以重新產生的證據。不自動刪除，交給作者決定。
-  leftover=$(cd "$dir" && find . -type f ! -name "$ACCEPT_SCRIPT" ! -name '.*' | while IFS= read -r f; do
-               [ -e "${stage}/${f}" ] || printf '%s/%s\n' "$dir" "${f#./}"; done)
+  # 只有頂層的驗收腳本例外；隱藏檔與子資料夾裡的檔案一視同仁。
+  leftover=$(evidence_files "$dir" | while IFS= read -r f; do
+               [ "$f" != "$script" ] && [ -e "$f" ] && [ ! -e "${stage}/${f#"$dir"/}" ] && printf '%s\n' "$f"; done)
   if [ -n "$leftover" ]; then
     say "$leftover"
     give_up "上面這些檔案不是這次驗收腳本產生的。請刪掉，或改由驗收腳本產生。證據資料夾裡只放可以重新產生的東西。"
@@ -219,20 +244,21 @@ evidence() {
   tree=$(evidence_tree "$dir") || die "無法計算證據資料夾的內容雜湊"
   mkdir -p "$(dirname "$(evidence_stamp "$branch")")"
   { git rev-parse HEAD; printf '%s\n' "$tree"; } > "$(evidence_stamp "$branch")"
-  find "$dir" -type f ! -name "$ACCEPT_SCRIPT" ! -name '.*' | sort
+  evidence_files "$dir" | grep -vxF -- "$script" | sort
   printf 'MR 關卡：成果證據已取得，對應提交 %s。請逐一打開上面的檔案親眼檢查，再寫進 MR 說明。\n' \
     "$(git rev-parse --short HEAD)"
 }
 
 # ---------------------------------------------------------------- mark 模式
 
-# MR 說明裡的相對連結都必須指向已提交、非空的檔案。壞掉的圖片連結等於沒有證據。
+# MR 說明裡的相對連結都必須指向已提交、非空的一般檔案（不能是資料夾）。壞掉的圖片連結等於沒有證據。
 check_links() {
   local doc=$1 base target
   base=$(dirname "$doc")
   while IFS= read -r target; do
     [ -n "$target" ] || continue
-    { git ls-files --error-unmatch -- "${base}/${target}" >/dev/null 2>&1 && [ -s "${base}/${target}" ]; } \
+    { [ -f "${base}/${target}" ] && [ -s "${base}/${target}" ] \
+      && git ls-files --error-unmatch -- "${base}/${target}" >/dev/null 2>&1; } \
       || die "MR 說明裡的連結指向不存在、未提交或空白的檔案：${target}"
   done <<EOF
 $(doc_links < "$doc")
@@ -244,18 +270,19 @@ check_outcome() {
   local branch=$1 doc=$2 dir sec target n=0 es sha tree p changed ex
   dir=$(evidence_dir "$branch")
   sec=$(section_of "$doc" "成果驗收")
-  # 明確聲明沒有使用者看得到的變化時不需要證據。聲明要自成一行的開頭，在句子裡引述不算。
-  # 聲明是否合理由審查員判斷。
-  if printf '%s\n' "$sec" | grep -q -- "^[[:space:]]*${NO_OUTCOME}"; then return 0; fi
 
   while IFS= read -r target; do
-    case "$target" in
-      "$(slug "$branch")/${ACCEPT_SCRIPT}") ;;
-      "$(slug "$branch")"/*) n=$((n + 1)) ;;
-    esac
+    if is_evidence_link "$(slug "$branch")" "$target"; then n=$((n + 1)); fi
   done <<EOF
 $(printf '%s\n' "$sec" | doc_links)
 EOF
+
+  # 明確聲明沒有使用者看得到的變化時不需要證據。聲明要在一行的開頭，而且「無」之後就是句讀或行尾：
+  # 在句子裡引述不算，「…：無法截圖」這種說別件事的句子也不算。聲明是否合理由審查員判斷。
+  if printf '%s\n' "$sec" | grep -Eq -- "^[[:space:]]*${NO_OUTCOME}(。|，|；|：|、|[[:space:].]|\$)"; then
+    [ "$n" -eq 0 ] || die "「成果驗收」一節寫了「${NO_OUTCOME}」，卻又附了成果證據。兩者互相矛盾，請二選一。"
+    return 0
+  fi
   [ "$n" -gt 0 ] || die "「成果驗收」一節沒有附上成果證據。請用驗收腳本產生截圖或實際輸出，並連結進來。若真的沒有使用者看得到的變化，寫「${NO_OUTCOME}」並說明理由。"
 
   es=$(evidence_stamp "$branch")

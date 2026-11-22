@@ -79,8 +79,16 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
       manuallink) echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |"
                   echo "| 2 | 持倉頁多一欄 | ![持倉](feat-x/manual.png) | 欄位在最右邊 |" ;;
       scriptonly) echo "| 1 | 首頁多一張卡片 | [驗收腳本](feat-x/accept.sh) | 腳本跑得過 |" ;;
+      dirlink)    echo "| 1 | 首頁多一張卡片 | [證據資料夾](feat-x/) | 都在裡面 |" ;;
+      dotdot)     echo "| 1 | 首頁多一張卡片 | [輸出](feat-x/../other.txt) | 寫在這裡 |" ;;
+      titled)     echo '| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png "首頁截圖") | 卡片在右上角 |' ;;
+      titledbad)  echo '| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) ![持倉](feat-x/missing.png "持倉頁") | 卡片在右上角 |' ;;
+      nonefalse)  echo "使用者看得到的變化：無法截圖，但首頁其實多了一張卡片。" ;;
+      noneplus)   echo "使用者看得到的變化：無。"
+                  echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |" ;;
       noevidence) echo "| 1 | 首頁多一張卡片 | 我看過了，沒問題 | 卡片在右上角 |" ;;
-      quoted)     echo "| 1 | 首頁多一張卡片 | 沒有成果時才寫「使用者看得到的變化：無」 | 卡片在右上角 |" ;;
+      # 那句話出現在一行的中間，後面還接著句號：仍然只是引述，不是聲明。
+      quoted)     echo "| 1 | 首頁多一張卡片 | 沒有成果時才寫：使用者看得到的變化：無。這次有成果 | 卡片在右上角 |" ;;
       *)          echo "使用者看得到的變化：無。理由：只調整內部結構。" ;;
     esac
     heading 5 正確性驗證
@@ -106,7 +114,7 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
 }
 
 # 寫一支驗收腳本。它會收到輸出目錄作為第一個參數。
-write_accept() {  # write_accept <ok|fail|nothing|outside|selfname>
+write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored>
   mkdir -p docs/mr/feat-x
   case "$1" in
     ok)      echo 'echo "首頁截圖" > "$1/home.png"' ;;
@@ -114,12 +122,13 @@ write_accept() {  # write_accept <ok|fail|nothing|outside|selfname>
     nothing) echo 'true' ;;
     outside) echo 'echo "首頁截圖" > "$1/home.png"; echo 弄髒 > stray.txt' ;;
     selfname) echo 'echo "首頁截圖" > "$1/home.png"; echo true > "$1/accept.sh"' ;;
+    ignored) echo 'echo "首頁截圖" > "$1/home.png"; mkdir -p "$1/reports"; echo 日報 > "$1/reports/daily.md"' ;;
   esac > docs/mr/feat-x/accept.sh
 }
 
 # --- 主分支上的提交
 expect allow "版本庫還沒有任何提交時，可以在 main 做第一次提交" 'git commit -m "init"'
-echo a > a.txt; commit init
+echo a > a.txt; echo 'reports/' > .gitignore; commit init
 expect deny  "已有提交後，不能直接在 main 提交"                'git commit -m "x"'
 expect deny  "加上 -C 選項也一樣擋"                            'git -C . commit -m "x"'
 expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"'
@@ -173,6 +182,8 @@ write_doc noevidence; commit "doc 沒附證據"
 expect_mark fail "成果驗收沒有附證據，也沒有聲明無成果，不能蓋章" "沒有附上成果證據"
 write_doc quoted; commit "doc 只是引述了無成果的那句話"
 expect_mark fail "在句子裡引述「使用者看得到的變化：無」不算聲明，不能蓋章" "沒有附上成果證據"
+write_doc nonefalse; commit "doc 的句子只是以那幾個字開頭"
+expect_mark fail "「使用者看得到的變化：無法截圖…」說的是別件事，不算聲明，不能蓋章" "沒有附上成果證據"
 write_doc brokenlink; commit "doc 連到不存在的檔案"
 expect_mark fail "證據連結指向不存在的檔案不能蓋章" "連結指向不存在"
 
@@ -188,6 +199,8 @@ expect_evidence fail "驗收腳本改動了別處的檔案時不記錄證據" "�
 rm -f stray.txt
 write_accept selfname
 expect_evidence fail "驗收腳本產生了會蓋掉自己的檔案時不記錄證據" "與自己同名"
+write_accept ignored
+expect_evidence fail "證據檔會被 .gitignore 忽略時不記錄證據" "會被 .gitignore 忽略"
 write_accept ok
 echo 改到一半 >> b.txt
 expect_evidence fail "程式還有未提交的變更時不能取得證據" "請先提交"
@@ -199,6 +212,12 @@ expect_mark fail "證據檔存在，但不是透過關卡取得的，不能蓋�
 echo "舊圖" > docs/mr/feat-x/old.png
 expect_evidence fail "證據資料夾裡有這次沒產出的檔案時不記錄證據" "不是這次驗收腳本產生的"
 rm -f docs/mr/feat-x/old.png
+echo "手放的圖" > docs/mr/feat-x/.manual.png
+expect_evidence fail "手放的檔案即使檔名以點開頭，也不記錄證據" "不是這次驗收腳本產生的"
+rm -f docs/mr/feat-x/.manual.png
+mkdir -p docs/mr/feat-x/sub; echo "手放的" > docs/mr/feat-x/sub/accept.sh
+expect_evidence fail "手放在子資料夾裡、與驗收腳本同名的檔案，也不記錄證據" "不是這次驗收腳本產生的"
+rm -rf docs/mr/feat-x/sub
 
 expect_evidence ok "條件齊全時可以取得證據"
 expect_same "取得證據後，證據檔的內容是驗收腳本這次產出的" "$(cat docs/mr/feat-x/home.png)" "首頁截圖"
@@ -224,6 +243,17 @@ write_doc extralink; commit "doc 多了一個壞掉的連結"
 expect_mark fail "證據齊全，但說明裡另有一個連結指向不存在的檔案，不能蓋章" "連結指向不存在"
 write_doc scriptonly; commit "doc 只連到驗收腳本"
 expect_mark fail "只連到驗收腳本本身不算附了證據，不能蓋章" "沒有附上成果證據"
+write_doc dirlink; commit "doc 只連到證據資料夾本身"
+expect_mark fail "只連到證據資料夾本身，沒有指出任何一份證據，不能蓋章" "連結指向不存在"
+echo "手寫的輸出" > docs/mr/other.txt; write_doc dotdot; commit "doc 的連結跳出了證據資料夾"
+expect_mark fail "連結經過證據資料夾再跳出去，不算附了證據，不能蓋章" "沒有附上成果證據"
+rm -f docs/mr/other.txt
+write_doc titledbad; commit "doc 有一個帶標題的壞連結"
+expect_mark fail "帶標題的連結指向不存在的檔案，不能蓋章" "連結指向不存在"
+write_doc noneplus; commit "doc 既聲明無成果又附證據"
+expect_mark fail "聲明沒有變化卻又附了證據，互相矛盾，不能蓋章" "請二選一"
+write_doc titled; commit "doc 的連結帶標題"
+expect_mark ok   "帶標題的連結指向關卡取得的證據，可以蓋章"
 write_doc linked; commit "doc 改回來"
 expect_mark ok   "改回正確的連結之後可以蓋章"
 

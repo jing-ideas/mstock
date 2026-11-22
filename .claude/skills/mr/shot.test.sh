@@ -3,8 +3,8 @@
 # 修改這兩個檔案之後必須執行。因為要開瀏覽器、第一次還要下載套件，所以沒有放進基線檢查。
 # 需要 uv 與 Google Chrome。
 #   SHOT_TEST_SKIP_STREAMLIT=1   略過 Streamlit 的情境
-#   SHOT_TEST_UV_ARGS="…"        啟動示範頁面時交給 uv run 的參數。專案釘住 Streamlit 版本後，
-#                                用它讓這份測試跑在專案的版本上
+#   SHOT_TEST_UV_ARGS="…"        啟動示範頁面時交給 uv run 的參數，預設用 testdata/requirements.txt
+#                                釘住的版本。專案有自己釘住的 Streamlit 版本後，用它讓這份測試跑在專案的版本上
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +53,7 @@ mkdir -p "$tmp/site"
 cat > "$tmp/site/page.html" <<'HTML'
 <!doctype html><meta charset="utf-8"><title>測試頁</title>
 <h1>成果甲</h1>
-<p style="display:none">藏起來的字</p>
+<p style="visibility:hidden">藏起來的字</p>
 <button onclick="document.getElementById('r').textContent='點過了'">點我</button><p id="r"></p>
 <div style="height:3000px"></div><p>頁尾</p>
 HTML
@@ -67,7 +67,11 @@ cat > "$tmp/site/inner.html" <<'HTML'
 HTML
 cat > "$tmp/site/smallbox.html" <<'HTML'
 <!doctype html><meta charset="utf-8"><title>小捲動框</title>
-<h1>小捲動框</h1><div style="height:200px;overflow:auto"><div style="height:5000px"></div></div>
+<h1>小捲動框</h1><div style="height:200px;overflow:auto"><div style="height:5000px"></div><p>框底的字</p></div>
+HTML
+cat > "$tmp/site/grow.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>越拉越長</title><body style="margin:0">
+<div style="height:100vh;overflow:auto"><h1>越拉越長</h1><div style="height:300vh"></div></div>
 HTML
 
 port=$(serve_free_port)
@@ -81,6 +85,10 @@ else
   expect_height  "長頁面會整頁展開"                  -gt 3000
   expect_shot    "只拍起始畫面時不展開"              "$site/page.html" "$out" --expect-text 成果甲 --viewport-only
   expect_height  "只拍起始畫面時高度是 900"          -eq 900
+  expect_shot    "整頁拍攝時，頁尾的字算看得到"      "$site/page.html" "$out" --expect-text 頁尾
+  expect_refusal "只拍起始畫面時，畫面以下的字不算看得到" "不在拍下來的範圍裡" "$site/page.html" "$out" --expect-text 頁尾 --viewport-only
+  expect_refusal "捲動框裡捲在外面的字不算看得到"    "不在拍下來的範圍裡" "$site/smallbox.html" "$out" --expect-text 框底的字
+  expect_refusal "頁面展開不完時拒絕，不給截斷的圖"  "無法完全展開"     "$site/grow.html" "$out" --expect-text 越拉越長
   expect_refusal "看不到預期的文字時拒絕"            "看不到預期的文字" "$site/page.html" "$out" --expect-text 成果乙
   expect_refusal "文字被藏起來不算看得到"            "看不到預期的文字" "$site/page.html" "$out" --expect-text 藏起來的字
   expect_refusal "出現不該有的文字時拒絕"            "不該有的文字"     "$site/page.html" "$out" --expect-text 成果甲 --fail-on-text 頁尾
@@ -109,7 +117,7 @@ if [ "${SHOT_TEST_SKIP_STREAMLIT:-0}" = 1 ]; then
   echo "  略過  Streamlit 的情境（SHOT_TEST_SKIP_STREAMLIT=1）"
 else
   # shellcheck disable=SC2086
-  if ! serve_streamlit "$here/testdata/demo_app.py" "$tmp/server.log" ${SHOT_TEST_UV_ARGS:---with streamlit --with plotly --with pandas}; then
+  if ! serve_streamlit "$here/testdata/demo_app.py" "$tmp/server.log" ${SHOT_TEST_UV_ARGS:---with-requirements "$here/testdata/requirements.txt"}; then
     cp "$tmp/server.log" "$log"; bad "示範頁面啟動不了"
   else
     app=$SERVE_URL
@@ -117,6 +125,7 @@ else
     expect_height  "Streamlit 長頁面會整頁展開"                   -gt 1500
     expect_shot    "聲明是 Streamlit 時也拍得出來"                "$app?case=after"  "$out" --expect-text 量比 --streamlit --viewport-only
     expect_refusal "功能還沒做（沒有量比）時拍不出證據"           "看不到預期的文字：量比" "$app?case=before" "$out" --expect-text 量比
+    expect_refusal "Streamlit 只拍起始畫面時，頁尾的字不算看得到" "不在拍下來的範圍裡"     "$app?case=after"  "$out" --expect-text 頁尾標記 --viewport-only
     expect_refusal "頁面丟出例外時拒絕，不需要加旗標"             "未處理的錯誤"           "$app?case=broken" "$out" --expect-text 示範錯誤
     expect_shot    "會等慢的頁面跑完才拍"                         "$app?case=slow"   "$out" --expect-text 慢慢出現
   fi

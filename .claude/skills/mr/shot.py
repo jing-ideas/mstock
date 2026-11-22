@@ -10,9 +10,10 @@
 這支工具與專案無關。它讓截圖不只是一張圖，而是有鑑別力的證據。以下幾點不需要
 呼叫者記得加任何選項：
 
-1. 至少要指定一段「畫面上必須看得到的文字」（--expect-text）。功能沒做出來，就拍不出證據。
+1. 至少要指定一段「圖上必須看得到的文字」（--expect-text）。功能沒做出來，就拍不出證據。
+   文字要落在拍下來的範圍裡才算：捲在畫面外、或被捲動框裁掉的不算。
 2. 網頁回應錯誤（HTTP 400 以上）、頁面的程式丟出未處理的錯誤，一律拒絕拍攝。
-3. 整頁展開才拍，包含把內容放在自己捲動區塊裡的頁面。
+3. 整頁展開才拍，包含把內容放在自己捲動區塊裡的頁面。展開不完就失敗，不會給一張截斷的圖。
 4. 自動認出 Streamlit 應用：等它執行完畢才拍，頁面上有例外訊息就拒絕。
 5. 失敗時不留下圖檔，原本的舊圖也會移除，避免過時的圖被當成證據。
 
@@ -79,6 +80,25 @@ OVERFLOW_JS = """
   return extra;
 }
 """
+# 元素有沒有落在會被拍下來的範圍裡。捲到畫面外、或被捲動框裁掉的內容，瀏覽器仍然算
+# 「可見」，但圖上看不到。做法：把元素的範圍依序與每一層會裁切的祖先取交集。
+IN_SHOT_JS = """
+(el, viewportOnly) => {
+  let { top, bottom, left, right } = el.getBoundingClientRect();
+  const clipTo = (box) => {
+    top = Math.max(top, box.top);
+    bottom = Math.min(bottom, box.bottom);
+    left = Math.max(left, box.left);
+    right = Math.min(right, box.right);
+  };
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clipTo(parent.getBoundingClientRect());
+  }
+  if (viewportOnly) clipTo({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth });
+  return right > left && bottom > top;
+}
+"""
 
 
 class ShotError(Exception):
@@ -133,17 +153,23 @@ def settle(page: Page, streamlit: bool, timeout: float) -> None:
 
 
 def expand(page: Page, height: int, streamlit: bool, timeout: float) -> None:
-    """把畫面拉高，讓大型捲動區塊的內容全部露出來。拉高後版面可能重排，所以最多重複幾次。"""
+    """把畫面拉高，讓大型捲動區塊的內容全部露出來。拉高後版面可能重排，所以最多重複幾次。
+
+    展開不完就失敗：寧可沒有圖，也不要一張少了下半段、看起來卻像整頁的圖。
+    """
     for _ in range(4):
-        extra = page.evaluate(OVERFLOW_JS)
-        if extra <= 0:
+        if page.evaluate(OVERFLOW_JS) <= 0:
             return
         if height >= MAX_HEIGHT:
-            print(f"注意：頁面超過高度上限 {MAX_HEIGHT}，截圖只到這個高度。", file=sys.stderr)
-            return
-        height = min(height + extra, MAX_HEIGHT)
+            break
+        height = min(height + page.evaluate(OVERFLOW_JS), MAX_HEIGHT)
         page.set_viewport_size({"width": WIDTH, "height": height})
         settle(page, streamlit, timeout)
+    if page.evaluate(OVERFLOW_JS) > 0:
+        raise ShotError(
+            f"頁面無法完全展開：還有內容捲在畫面外，或超過高度上限 {MAX_HEIGHT}。"
+            "請改用 --viewport-only 拍局部，或分成幾張來拍。"
+        )
 
 
 def find_problems(page: Page, args: argparse.Namespace, streamlit: bool, script_errors: list[str]) -> list[str]:
@@ -158,8 +184,11 @@ def find_problems(page: Page, args: argparse.Namespace, streamlit: bool, script_
         if text in body:
             problems.append(f"畫面上出現了不該有的文字：{text}")
     for text in args.expect_text:
-        if not any(match.is_visible() for match in page.get_by_text(text).all()):
+        visible = [match for match in page.get_by_text(text).all() if match.is_visible()]
+        if not visible:
             problems.append(f"畫面上看不到預期的文字：{text}")
+        elif not any(match.evaluate(IN_SHOT_JS, args.viewport_only) for match in visible):
+            problems.append(f"畫面上看不到預期的文字：{text}（它在頁面上，但不在拍下來的範圍裡）")
     return problems
 
 

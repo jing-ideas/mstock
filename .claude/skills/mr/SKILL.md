@@ -74,6 +74,9 @@ argument-hint: "[start <任務說明> | finish]"
 
 - 開始審查前，所有變更（包含成果證據與 MR 說明的草稿）都要先提交。
 - `simplify`、`code-review`、`security-review` 用 Skill 工具呼叫，範圍是 `main...HEAD`。
+- `security-review` 是拿 `origin/HEAD` 來比對的。這個參照不存在時它會直接報錯：
+  - 有遠端：執行 `git remote set-head origin -a`。
+  - 還沒有遠端：暫時建立 `git symbolic-ref refs/remotes/origin/HEAD refs/heads/<主分支>`，審查完用 `git symbolic-ref --delete refs/remotes/origin/HEAD` 移除。
 - `verification-auditor` 用 Agent 工具啟動，這是本專案設定的流程。交給它 MR 說明的路徑與主分支名稱，其餘讓它自己讀。它會自己打開截圖來看。高風險時明確要求它做反向檢查。
 - 審查員回來後執行 `git status --porcelain`。若不是空的，代表反向檢查留下了暫時的修改，用 `git checkout -- .` 還原。
 

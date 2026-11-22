@@ -6,7 +6,9 @@
 #
 #   # 一般服務：給「就緒檢查的網址」「紀錄檔」與啟動指令
 #   port=$(serve_free_port)
-#   serve_start "http://127.0.0.1:$port/" "$tmp/server.log" python3 -m http.server "$port"
+#   serve_start "http://127.0.0.1:$port/" "$tmp/server.log" python3 -m http.server "$port" --bind 127.0.0.1
+#
+#   服務一律只綁本機（127.0.0.1），不要開放給區域網路上的其他機器。
 #
 #   # Streamlit：給應用程式的路徑、紀錄檔，其餘參數原樣交給 uv run。就緒後網址在 SERVE_URL
 #   serve_streamlit app.py "$tmp/server.log" --with streamlit

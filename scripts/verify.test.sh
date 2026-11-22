@@ -19,9 +19,16 @@ fresh() {
   cp "$here/.gitignore" .gitignore
 }
 
+# 一個假的 git：遇到 grep 子指令就回報錯誤，其餘原樣交給真的 git。用來模擬「搜尋本身出錯」。
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = grep ] && { echo "模擬的搜尋錯誤" >&2; exit 2; }; done\nexec "%s" "$@"\n' \
+  "$(command -v git)" > "$tmp/bin/git"
+chmod +x "$tmp/bin/git"
+verify_path=$PATH
+
 expect() {  # expect <pass|fail> <情境說明>
   local code
-  VERIFY_SKIP_GATE_TEST=1 bash scripts/verify.sh >/dev/null 2>&1; code=$?
+  PATH=$verify_path VERIFY_SKIP_GATE_TEST=1 bash scripts/verify.sh >/dev/null 2>&1; code=$?
   if { [ "$1" = pass ] && [ "$code" -eq 0 ]; } || { [ "$1" = fail ] && [ "$code" -ne 0 ]; }; then
     pass=$((pass + 1))
   else failed=$((failed + 1)); printf '  不符  %s：預期 %s，實際結束碼 %s\n' "$2" "$1" "$code"; fi
@@ -70,6 +77,14 @@ expect fail "Shell 腳本裡變數名後面直接接中文字"
 
 fresh; printf 'name=x; echo "${%s}%s"\n' name '（說明）' > tool.sh
 expect pass "變數名用大括號包住再接中文字，應該通過"
+
+# 檢查本身出錯時不能當成「沒有違規」。
+fresh; echo x > a.txt; git add a.txt; printf 'garbage' > .git/index
+expect fail "列不出版本庫的檔案時（索引損壞），檢查要算失敗"
+
+fresh; verify_path="$tmp/bin:$PATH"
+expect fail "搜尋指令本身出錯時，檢查要算失敗"
+verify_path=$PATH
 
 printf 'verify.sh 守衛測試：%d 項通過，%d 項不符\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]
