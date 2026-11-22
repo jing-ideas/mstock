@@ -14,14 +14,21 @@
    文字要落在拍下來的範圍裡才算：捲在畫面外、或被捲動框裁掉的不算。
 2. 網頁回應錯誤（HTTP 400 以上）、頁面的程式丟出未處理的錯誤，一律拒絕拍攝。
 3. 整頁展開才拍，包含把內容放在自己捲動區塊裡的頁面。展開不完就失敗，不會給一張截斷的圖。
+   固定高度的捲動框是設計上就要捲動的，保持原樣。
 4. 自動認出 Streamlit 應用：等它執行完畢才拍，頁面上有例外訊息就拒絕。
 5. 失敗時不留下圖檔，原本的舊圖也會移除，避免過時的圖被當成證據。
 
+--expect-text 的比對方式是「不分大小寫的子字串」，對象是網頁上的文字，包含圖表的標題與
+座標軸（例如 Plotly 的圖）。所以要挑夠獨特的文字：只寫「收盤」的話，圖表標題「收盤價」
+就能滿足，卡片沒做出來也拍得出證據。
+
 限制：
 - 畫在畫布（canvas）上的內容不是文字，--expect-text 看不到，只能靠看圖。
-  多數圖表與 Streamlit 的資料表格都是這樣。
+  Streamlit 的互動式資料表格（st.dataframe）是這樣畫的；st.table 與 Plotly 的圖不是。
 - Streamlit 遇到不存在的頁面網址會顯示首頁而不是報錯，所以 --expect-text 要指定
   那一頁才有的內容。
+- 「文字在不在圖上」是依版面位置推算的，不是真的去讀圖。被別的東西蓋住、透明、
+  顏色與背景相同這類情況推算不出來。所以拍完一定要有人打開圖來看。
 
 需要本機安裝 Google Chrome。相依套件由 uv 依檔頭的宣告自動安裝。
 """
@@ -65,38 +72,82 @@ STREAMLIT_BUSY_JS = """
 }
 """
 STREAMLIT_ERROR = '[data-testid="stException"]'
-# 有些頁面把內容放在自己的捲動區塊裡，整份文件不會變長。找出占畫面一半以上高度的捲動區塊，
-# 量它還有多少內容被捲在外面。小的捲動框（例如一段程式碼）不算。
-OVERFLOW_JS = """
-() => {
-  let extra = 0;
-  for (const el of document.querySelectorAll('body *')) {
-    if (el.clientHeight < window.innerHeight * 0.5) continue;
-    const hidden = el.scrollHeight - el.clientHeight;
-    if (hidden <= extra) continue;
+# 有些頁面把內容放在自己的捲動區塊裡，整份文件不會變長。要把畫面拉高，內容才會全部露出來。
+# 這一步找出候選的捲動區塊：占起始畫面一半以上高度、而且還有內容捲在外面。
+# 回傳每一個被捲走的高度，並在元素上記下當時的高度，供下一步判斷它會不會跟著畫面變高。
+MEASURE_SCROLLERS_JS = """
+(baseHeight) => {
+  const hidden = [];
+  for (const el of document.querySelectorAll('body, body *')) {
+    if (el.dataset.shotFixed || el.clientHeight < baseHeight * 0.5) continue;
+    const extra = el.scrollHeight - el.clientHeight;
+    if (extra <= 0) continue;
     const overflow = getComputedStyle(el).overflowY;
-    if (overflow === 'auto' || overflow === 'scroll') extra = hidden;
+    if (overflow !== 'auto' && overflow !== 'scroll') continue;
+    el.dataset.shotHeight = String(el.clientHeight);
+    hidden.push(extra);
   }
-  return extra;
+  return hidden;
 }
 """
-# 元素有沒有落在會被拍下來的範圍裡。捲到畫面外、或被捲動框裁掉的內容，瀏覽器仍然算
-# 「可見」，但圖上看不到。做法：把元素的範圍依序與每一層會裁切的祖先取交集。
-IN_SHOT_JS = """
-(el, viewportOnly) => {
-  let { top, bottom, left, right } = el.getBoundingClientRect();
-  const clipTo = (box) => {
-    top = Math.max(top, box.top);
-    bottom = Math.min(bottom, box.bottom);
-    left = Math.max(left, box.left);
-    right = Math.min(right, box.right);
-  };
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    const style = getComputedStyle(parent);
-    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clipTo(parent.getBoundingClientRect());
+# 畫面拉高之後，高度沒有跟著變的區塊是固定高度的捲動框（設計上就是要捲動的），標記起來不再理它。
+# 回傳每個區塊是否跟著變高，順序與上一步相同。
+MARK_FIXED_SCROLLERS_JS = """
+() => {
+  const grew = [];
+  for (const el of document.querySelectorAll('[data-shot-height]')) {
+    const taller = el.clientHeight > Number(el.dataset.shotHeight);
+    if (!taller) el.dataset.shotFixed = '1';
+    delete el.dataset.shotHeight;
+    grew.push(taller);
   }
-  if (viewportOnly) clipTo({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth });
-  return right > left && bottom > top;
+  return grew;
+}
+"""
+# 這段文字有沒有落在會被拍下來的範圍裡。瀏覽器把捲到畫面外、或被捲動框裁掉的內容仍然算
+# 「可見」，但圖上看不到。這裡量的是文字本身的位置，不是包住它的整個元素：一個很高的元素
+# 可能只有上半截在畫面裡，文字卻在下半截。
+# 做法：取出文字的每一小塊範圍，與每一層會裁切的祖先取交集，最後與拍攝範圍取交集。
+IN_SHOT_JS = """
+(el, [text, viewportOnly]) => {
+  const rects = [];
+  const needle = text.toLowerCase();
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.data.toLowerCase().indexOf(needle);
+    if (at < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + text.length);
+    rects.push(...range.getClientRects());
+  }
+  // 文字跨了好幾個節點時，找不到單一節點，退而用整個元素的範圍。
+  if (rects.length === 0) rects.push(el.getBoundingClientRect());
+
+  const clips = [];
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    // html 與 body 的 overflow 會轉給整個視窗，不會裁掉截圖的內容。
+    if (parent === document.body || parent === document.documentElement) continue;
+    const style = getComputedStyle(parent);
+    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clips.push(parent.getBoundingClientRect());
+  }
+  // 拍攝範圍：只拍起始畫面時是視窗；整頁時是整份文件。座標都以視窗左上角為原點。
+  const page = document.documentElement;
+  clips.push(viewportOnly
+    ? { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }
+    : { top: -window.scrollY, left: -window.scrollX,
+        bottom: page.scrollHeight - window.scrollY, right: page.scrollWidth - window.scrollX });
+
+  return rects.some((rect) => {
+    let { top, bottom, left, right } = rect;
+    for (const clip of clips) {
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+    }
+    return right - left >= 1 && bottom - top >= 1;
+  });
 }
 """
 
@@ -152,24 +203,35 @@ def settle(page: Page, streamlit: bool, timeout: float) -> None:
     raise ShotError(f"等了 {timeout:g} 秒，Streamlit 頁面仍在執行或尚未連線。")
 
 
-def expand(page: Page, height: int, streamlit: bool, timeout: float) -> None:
-    """把畫面拉高，讓大型捲動區塊的內容全部露出來。拉高後版面可能重排，所以最多重複幾次。
+def expand(page: Page, start: int, streamlit: bool, timeout: float) -> None:
+    """把畫面拉高，讓頁面層級的捲動區塊露出全部內容。
 
+    固定高度的捲動框（例如一個 600 像素高的清單）不會跟著畫面變高。那是設計上就要捲動的，
+    保持原樣；它裡面捲在外面的文字，--expect-text 不會算數。
     展開不完就失敗：寧可沒有圖，也不要一張少了下半段、看起來卻像整頁的圖。
     """
-    for _ in range(4):
-        if page.evaluate(OVERFLOW_JS) <= 0:
+    height = start
+    for _ in range(5):
+        hidden = page.evaluate(MEASURE_SCROLLERS_JS, start)
+        if not hidden:
             return
         if height >= MAX_HEIGHT:
             break
-        height = min(height + page.evaluate(OVERFLOW_JS), MAX_HEIGHT)
-        page.set_viewport_size({"width": WIDTH, "height": height})
+        trial = min(height + max(hidden), MAX_HEIGHT)
+        page.set_viewport_size({"width": WIDTH, "height": trial})
         settle(page, streamlit, timeout)
-    if page.evaluate(OVERFLOW_JS) > 0:
-        raise ShotError(
-            f"頁面無法完全展開：還有內容捲在畫面外，或超過高度上限 {MAX_HEIGHT}。"
-            "請改用 --viewport-only 拍局部，或分成幾張來拍。"
-        )
+        grew = page.evaluate(MARK_FIXED_SCROLLERS_JS)
+        # 高度只依「會跟著變高」的區塊決定。全都是固定高度的捲動框時，退回原本的高度。
+        needed = [extra for extra, taller in zip(hidden, grew) if taller]
+        target = min(height + max(needed), MAX_HEIGHT) if needed else height
+        if target != trial:
+            page.set_viewport_size({"width": WIDTH, "height": target})
+            settle(page, streamlit, timeout)
+        height = target
+    raise ShotError(
+        f"頁面無法完全展開：還有內容捲在畫面外，或超過高度上限 {MAX_HEIGHT}。"
+        "請改用 --viewport-only 拍局部，或分成幾張來拍。"
+    )
 
 
 def find_problems(page: Page, args: argparse.Namespace, streamlit: bool, script_errors: list[str]) -> list[str]:
@@ -187,7 +249,7 @@ def find_problems(page: Page, args: argparse.Namespace, streamlit: bool, script_
         visible = [match for match in page.get_by_text(text).all() if match.is_visible()]
         if not visible:
             problems.append(f"畫面上看不到預期的文字：{text}")
-        elif not any(match.evaluate(IN_SHOT_JS, args.viewport_only) for match in visible):
+        elif not any(match.evaluate(IN_SHOT_JS, [text, args.viewport_only]) for match in visible):
             problems.append(f"畫面上看不到預期的文字：{text}（它在頁面上，但不在拍下來的範圍裡）")
     return problems
 

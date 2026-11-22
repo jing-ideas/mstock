@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import queue
 import shutil
 import subprocess
@@ -57,6 +58,39 @@ def scratch_base(spec: dict) -> Path:
     """
     key = hashlib.sha1(spec["source"].encode("utf-8")).hexdigest()[:8]
     return Path(tempfile.gettempdir()) / f"mutate-{key}"
+
+
+def claim(base: Path) -> bool:
+    """佔用暫存位置。另一個反向檢查正在對同一個檔案執行時回傳 False。
+
+    兩個反向檢查共用同一組暫存位置會互相刪掉對方的副本，測試因此莫名其妙地失敗，
+    而那會被誤記成「抓到」。所以一次只讓一個執行；上一次沒收乾淨留下來的則直接接手。
+    """
+    mine = base.with_name(f"{base.name}.{os.getpid()}")
+    shutil.rmtree(mine, ignore_errors=True)
+    mine.mkdir(parents=True)
+    (mine / "owner.pid").write_text(str(os.getpid()))
+    for _ in range(2):
+        try:
+            os.rename(mine, base)  # 目的地已存在且不是空的時會失敗，所以這一步等於搶鎖
+            return True
+        except OSError:
+            if owner_alive(base):
+                shutil.rmtree(mine, ignore_errors=True)
+                return False
+            shutil.rmtree(base, ignore_errors=True)
+    shutil.rmtree(mine, ignore_errors=True)
+    return False
+
+
+def owner_alive(base: Path) -> bool:
+    try:
+        os.kill(int((base / "owner.pid").read_text()), 0)
+    except PermissionError:
+        return True  # 行程存在，只是不屬於目前的使用者
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def make_copy(root: Path, spec: dict, source_text: str, scratch: Path) -> None:
@@ -126,6 +160,9 @@ def main(argv: list[str]) -> int:
 
     jobs = args.jobs or spec.get("jobs", 1)
     base = scratch_base(spec)
+    if not claim(base):
+        print(f"另一個反向檢查正在對 {spec['source']} 執行（暫存位置 {base}）。等它跑完再試。")
+        return 2
     slots: queue.Queue = queue.Queue()
     for number in range(jobs):
         slots.put(base / f"slot{number}")

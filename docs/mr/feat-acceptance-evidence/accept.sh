@@ -54,12 +54,16 @@ gate_demo() {
   export GIT_COMMITTER_NAME=示範 GIT_COMMITTER_EMAIL=demo@example.com
   export GIT_AUTHOR_DATE="2026-01-05T00:00:00Z" GIT_COMMITTER_DATE="2026-01-05T00:00:00Z"
 
-  step() {  # step <說明> <mark|evidence> <預期：通過|拒絕>
-    local rc=0
+  # 每一步除了通過或拒絕，還要核對關卡說的話。只看通過或拒絕的話，
+  # 被另一條規則碰巧擋下來也會算數，示範就證明不了它要證明的事。
+  step() {  # step <說明> <mark|evidence> <預期：通過|拒絕> <關卡的訊息必須包含的文字>
+    local rc=0 said
     printf '## %s\n$ mr-gate.sh %s\n' "$1" "$2"
-    bash "$gate" "$2" 2>&1 | sed 's/^/  /' || rc=$?
+    said=$(bash "$gate" "$2" 2>&1) || rc=$?
+    printf '%s\n' "$said" | sed 's/^/  /'
     if [ "$3" = 通過 ] && [ "$rc" -ne 0 ]; then echo "意外：應該通過卻被拒絕" >&2; return 1; fi
     if [ "$3" = 拒絕 ] && [ "$rc" -eq 0 ]; then echo "意外：應該被拒絕卻通過了" >&2; return 1; fi
+    printf '%s' "$said" | grep -qF -- "$4" || { echo "意外：關卡的訊息裡沒有「${4}」" >&2; return 1; }
     printf '（%s）\n\n' "$3"
   }
 
@@ -84,17 +88,18 @@ DOC
   echo "量比 1.8" > docs/mr/feat-demo/home.txt
   git add -A; git commit -q -m "功能與 MR 說明"
 
-  step "一、證據檔是自己放進去的，沒有經過關卡：不能蓋章" mark 拒絕
-  step "二、透過關卡執行驗收腳本，取得證據" evidence 通過
-  step "三、證據來自目前的程式：可以蓋章" mark 通過
+  step "一、證據檔是自己放進去的，沒有經過關卡：不能蓋章" mark 拒絕 "不是透過關卡取得"
+  step "二、透過關卡執行驗收腳本，取得證據" evidence 通過 "成果證據已取得"
+  step "三、證據來自目前的程式：可以蓋章" mark 通過 "蓋章"
   echo "量比 9.9" > docs/mr/feat-demo/home.txt; git commit -q -am "手改證據檔"
-  step "四、取得證據之後手改了證據檔的內容：不能蓋章" mark 拒絕
-  step "　　重新取得證據，蓋掉手改的內容" evidence 通過
+  step "四、取得證據之後手改了證據檔的內容：不能蓋章" mark 拒絕 "內容與關卡取得證據時不同"
+  step "　　重新取得證據，蓋掉手改的內容" evidence 通過 "成果證據已取得"
   git commit -q -am "重新取得證據"
   echo "版本 3：又改了程式" > app.txt; git commit -q -am "取得證據之後又改程式"
-  step "五、取得證據之後程式又改過：不能蓋章，要重新取得證據" mark 拒絕
+  step "五、取得證據之後程式又改過：不能蓋章，要重新取得證據" mark 拒絕 "又改過"
+  step "　　重新取得證據" evidence 通過 "成果證據已取得"
   sed -i.bak 's/^| 1 .*$/| 1 | 首頁看得到量比 | 我看過了 | 沒問題 |/' docs/mr/feat-demo.md && rm -f docs/mr/feat-demo.md.bak
   git commit -q -am "MR 說明拿掉證據連結"
-  step "六、成果驗收只寫「我看過了」，沒有附證據：不能蓋章" mark 拒絕
+  step "六、證據是新的，但成果驗收只寫「我看過了」，沒有連到證據：不能蓋章" mark 拒絕 "沒有附上成果證據"
 }
 ( gate_demo ) > "$out/gate-demo.txt"

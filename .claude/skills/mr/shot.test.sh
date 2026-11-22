@@ -69,6 +69,56 @@ cat > "$tmp/site/smallbox.html" <<'HTML'
 <!doctype html><meta charset="utf-8"><title>小捲動框</title>
 <h1>小捲動框</h1><div style="height:200px;overflow:auto"><div style="height:5000px"></div><p>框底的字</p></div>
 HTML
+cat > "$tmp/site/fixedbox.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>固定高度的捲動框</title>
+<h1>固定高度的捲動框</h1><div style="height:600px;overflow:auto"><div style="height:5000px"></div><p>大框底的字</p></div>
+HTML
+{
+  echo '<!doctype html><meta charset="utf-8"><title>很高的元素</title><h1>很高的元素</h1>'
+  echo '<div style="height:300px;overflow:auto"><pre>'
+  for n in $(seq 1 400); do echo "第 $n 行"; done
+  echo '最後一行的字</pre></div>'
+} > "$tmp/site/tallpre.html"
+cat > "$tmp/site/reset.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>常見的版面重設</title>
+<style>html,body{height:100%;margin:0} body{overflow-x:hidden}</style>
+<h1>常見的版面重設</h1><div style="height:3000px"></div><p>重設頁的頁尾</p>
+HTML
+cat > "$tmp/site/rootscroll.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>根元素固定顯示捲軸</title>
+<style>html{height:100%;overflow-y:scroll}</style>
+<h1>根元素固定顯示捲軸</h1><div style="height:3000px"></div><p>捲軸頁的頁尾</p>
+HTML
+cat > "$tmp/site/bodyscroll.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>由 body 負責捲動</title>
+<style>html{height:100%;overflow:hidden} body{height:100%;margin:0;overflow:auto}</style>
+<h1>由 body 負責捲動</h1><div style="height:3000px"></div><p>外殼頁的頁尾</p>
+HTML
+cat > "$tmp/site/offscreen.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>畫面外的字</title>
+<h1>看得到的標題</h1><p style="position:absolute;left:-9999px">移到畫面外的字</p>
+HTML
+# 長頁面上方有一個小捲動框：框裡捲在外面的字，位置仍在整份文件的範圍內，只有「被框裁掉」這條規則擋得住。
+cat > "$tmp/site/boxinlong.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>長頁裡的小框</title>
+<h1>長頁裡的小框</h1>
+<div style="height:200px;overflow:auto"><div style="height:1000px"></div><p>長頁小框底的字</p></div>
+<div style="height:3000px"></div><p>長頁的頁尾</p>
+HTML
+# 高度跟著畫面變、但不到畫面一半的捲動框：它是頁面上的一個小元件，不該為了它把畫面拉長。
+cat > "$tmp/site/vhbox.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>跟著畫面變高的小框</title>
+<h1>跟著畫面變高的小框</h1><div style="height:30vh;overflow:auto"><div style="height:2000px"></div></div>
+HTML
+cat > "$tmp/site/canvas.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>畫布</title><h1>畫布頁</h1>
+<canvas id="c" width="600" height="100"></canvas>
+<script>
+  const pen = document.getElementById('c').getContext('2d');
+  pen.font = '24px sans-serif';
+  pen.fillText('畫在畫布' + '上的字', 10, 50);
+</script>
+HTML
 cat > "$tmp/site/grow.html" <<'HTML'
 <!doctype html><meta charset="utf-8"><title>越拉越長</title><body style="margin:0">
 <div style="height:100vh;overflow:auto"><h1>越拉越長</h1><div style="height:300vh"></div></div>
@@ -89,7 +139,22 @@ else
   expect_refusal "只拍起始畫面時，畫面以下的字不算看得到" "不在拍下來的範圍裡" "$site/page.html" "$out" --expect-text 頁尾 --viewport-only
   expect_refusal "捲動框裡捲在外面的字不算看得到"    "不在拍下來的範圍裡" "$site/smallbox.html" "$out" --expect-text 框底的字
   expect_refusal "頁面展開不完時拒絕，不給截斷的圖"  "無法完全展開"     "$site/grow.html" "$out" --expect-text 越拉越長
+  expect_shot    "有固定高度捲動框的頁面拍得出來"    "$site/fixedbox.html" "$out" --expect-text 固定高度的捲動框
+  expect_height  "固定高度的捲動框不會把畫面拉長"    -eq 900
+  expect_refusal "固定高度捲動框裡捲在外面的字不算看得到" "不在拍下來的範圍裡" "$site/fixedbox.html" "$out" --expect-text 大框底的字
+  expect_refusal "很高的元素只露出上半截時，下半截的字不算看得到" "不在拍下來的範圍裡" "$site/tallpre.html" "$out" --expect-text 最後一行的字
+  expect_shot    "常見的版面重設寫法下，頁尾的字算看得到" "$site/reset.html" "$out" --expect-text 重設頁的頁尾
+  expect_height  "常見的版面重設寫法下，整頁都拍到"  -gt 3000
+  expect_shot    "根元素固定顯示捲軸時，頁尾的字算看得到" "$site/rootscroll.html" "$out" --expect-text 捲軸頁的頁尾
+  expect_shot    "由 body 負責捲動的頁面，頁尾的字算看得到" "$site/bodyscroll.html" "$out" --expect-text 外殼頁的頁尾
+  expect_height  "由 body 負責捲動的頁面，整頁都拍到" -gt 3000
+  expect_refusal "移到畫面外的字不算看得到"          "不在拍下來的範圍裡" "$site/offscreen.html" "$out" --expect-text 移到畫面外的字
+  expect_refusal "長頁面裡，小捲動框捲在外面的字不算看得到" "不在拍下來的範圍裡" "$site/boxinlong.html" "$out" --expect-text 長頁小框底的字
+  expect_shot    "有跟著畫面變高的小框的頁面拍得出來" "$site/vhbox.html" "$out" --expect-text 跟著畫面變高的小框
+  expect_height  "不到畫面一半高的捲動框不會把畫面拉長" -eq 900
   expect_refusal "看不到預期的文字時拒絕"            "看不到預期的文字" "$site/page.html" "$out" --expect-text 成果乙
+  expect_refusal "畫在畫布上的字讀不到（已知的限制）" "看不到預期的文字" "$site/canvas.html" "$out" --expect-text 畫在畫布上的字
+  expect_shot    "預期的文字是不分大小寫的子字串比對" "$site/page.html" "$out" --expect-text 成果
   expect_refusal "文字被藏起來不算看得到"            "看不到預期的文字" "$site/page.html" "$out" --expect-text 藏起來的字
   expect_refusal "出現不該有的文字時拒絕"            "不該有的文字"     "$site/page.html" "$out" --expect-text 成果甲 --fail-on-text 頁尾
   expect_refusal "沒點按鈕時看不到點擊後的文字"      "看不到預期的文字" "$site/page.html" "$out" --expect-text 點過了

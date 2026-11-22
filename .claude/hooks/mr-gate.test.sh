@@ -17,23 +17,29 @@ git config commit.gpgsign false
 
 pass=0; failed=0
 
-# 把一條指令包成 hook 會收到的 JSON，回傳 allow / deny / ask。
+# 把一條指令包成 hook 會收到的 JSON，回傳 allow / deny / ask。關卡說的話留在 $tmp/said。
 decide() {
   local out code
   out=$(jq -cn --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-        | CLAUDE_PROJECT_DIR="$repo" bash "$gate" hook 2>/dev/null)
+        | CLAUDE_PROJECT_DIR="$repo" bash "$gate" hook 2>"$tmp/said")
   code=$?
+  printf '%s\n' "$out" >> "$tmp/said"
   if [ "$code" -eq 2 ]; then echo deny
   elif [ "$code" -eq 0 ] && printf '%s' "$out" | grep -q '"permissionDecision":"ask"'; then echo ask
   elif [ "$code" -eq 0 ]; then echo allow
   else echo "error($code)"; fi
 }
 
-expect() {  # expect <預期> <情境說明> <指令>
-  local got
+# 被擋下（deny）或要求確認（ask）的情境要指定理由，原因同下面的 expect_mode。
+expect() {  # expect <預期> <情境說明> <指令> [理由]
+  local got why=""
   got=$(decide "$3")
-  if [ "$got" = "$1" ]; then pass=$((pass + 1))
-  else failed=$((failed + 1)); printf '  不符  %s：預期 %s，實際 %s\n' "$2" "$1" "$got"; fi
+  if [ "$got" != "$1" ]; then why="預期 $1，實際 ${got}"
+  elif [ "$1" != allow ] && [ -z "${4:-}" ]; then why="這個情境沒有指定理由"
+  elif [ "$1" != allow ] && ! grep -qF -- "$4" "$tmp/said"; then why="結果是 $1，但理由不是「${4}」"
+  fi
+  if [ -z "$why" ]; then pass=$((pass + 1))
+  else failed=$((failed + 1)); printf '  不符  %s：%s\n' "$2" "$why"; fi
 }
 
 # 被拒絕的情境一律要指定「理由」：關卡印出的訊息必須包含這段文字。
@@ -58,7 +64,8 @@ expect_same() {  # expect_same <情境說明> <實際> <預期>
   else failed=$((failed + 1)); printf '  不符  %s：實際是「%s」\n' "$1" "$2"; fi
 }
 
-commit() { git add -A && git commit -q -m "$1"; }
+# 有些步驟重新取得的證據與原本相同，沒有東西可提交。那不是錯誤，所以不顯示 git 的提示。
+commit() { git add -A && git commit -q -m "$1" >/dev/null; }
 
 # 寫一份 MR 說明。「filled」是齊全的版本，其餘每一種都只比它少一樣東西，
 # 這樣每條蓋章規則都被單獨測到。齊全的版本聲明沒有看得見的成果，所以不需要證據；
@@ -79,6 +86,12 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
       manuallink) echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) | 卡片在右上角 |"
                   echo "| 2 | 持倉頁多一欄 | ![持倉](feat-x/manual.png) | 欄位在最右邊 |" ;;
       scriptonly) echo "| 1 | 首頁多一張卡片 | [驗收腳本](feat-x/accept.sh) | 腳本跑得過 |" ;;
+      dotslash)   echo "| 1 | 首頁多一張卡片 | [驗收腳本](feat-x/./accept.sh) | 腳本跑得過 |" ;;
+      dblslash)   echo "| 1 | 首頁多一張卡片 | [驗收腳本](feat-x//accept.sh) | 腳本跑得過 |" ;;
+      nonenote)   echo "使用者看得到的變化：無（只調整內部結構）" ;;
+      emptylink)  echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) [輸出](feat-x/empty.txt) | 卡片在右上角 |" ;;
+      untracked)  echo "| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png) [日報](reports/daily.txt) | 卡片在右上角 |" ;;
+      noneelsewhere|linkelsewhere) echo "| 1 | 首頁多一張卡片 | 我看過了，沒問題 | 卡片在右上角 |" ;;
       dirlink)    echo "| 1 | 首頁多一張卡片 | [證據資料夾](feat-x/) | 都在裡面 |" ;;
       dotdot)     echo "| 1 | 首頁多一張卡片 | [輸出](feat-x/../other.txt) | 寫在這裡 |" ;;
       titled)     echo '| 1 | 首頁多一張卡片 | ![首頁](feat-x/home.png "首頁截圖") | 卡片在右上角 |' ;;
@@ -100,7 +113,10 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
     # 這一行故意含有「沒有發現」四個字：自審結果必須寫在自己的章節裡才算數。
     echo "基線檢查：沒有發現寫死的金鑰"
     heading 6 這些檢查抓不到什麼
+    # 聲明與證據連結寫在「成果驗收」以外的章節：不算數。
+    [ "$v" != noneelsewhere ] || echo "使用者看得到的變化：無。"
     heading 7 需要你親自看或驗證的
+    [ "$v" != linkelsewhere ] || echo "附圖：![首頁](feat-x/home.png)"
     heading 8 自審結果
     case "$v" in noresult|misplaced) ;; *) echo "共 2 個發現：已修 2" ;; esac
     if [ "$v" = misplaced ]; then
@@ -114,7 +130,7 @@ write_doc() {  # write_doc <寫法> [缺少的章節標題]
 }
 
 # 寫一支驗收腳本。它會收到輸出目錄作為第一個參數。
-write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored>
+write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored|withempty>
   mkdir -p docs/mr/feat-x
   case "$1" in
     ok)      echo 'echo "首頁截圖" > "$1/home.png"' ;;
@@ -123,19 +139,20 @@ write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored>
     outside) echo 'echo "首頁截圖" > "$1/home.png"; echo 弄髒 > stray.txt' ;;
     selfname) echo 'echo "首頁截圖" > "$1/home.png"; echo true > "$1/accept.sh"' ;;
     ignored) echo 'echo "首頁截圖" > "$1/home.png"; mkdir -p "$1/reports"; echo 日報 > "$1/reports/daily.md"' ;;
+    withempty) echo 'echo "首頁截圖" > "$1/home.png"; : > "$1/empty.txt"' ;;
   esac > docs/mr/feat-x/accept.sh
 }
 
 # --- 主分支上的提交
 expect allow "版本庫還沒有任何提交時，可以在 main 做第一次提交" 'git commit -m "init"'
 echo a > a.txt; echo 'reports/' > .gitignore; commit init
-expect deny  "已有提交後，不能直接在 main 提交"                'git commit -m "x"'
-expect deny  "加上 -C 選項也一樣擋"                            'git -C . commit -m "x"'
-expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"'
-expect deny  "用完整路徑呼叫 git 也擋"                         '/usr/bin/git commit -m "x"'
-expect ask   "在 main 上 cherry-pick 要使用者確認"             'git cherry-pick abc1234'
-expect ask   "在 main 上 revert 要使用者確認"                  'git revert HEAD'
-expect ask   "在 main 上 reset --hard 要使用者確認"            'git reset --hard feat/x'
+expect deny  "已有提交後，不能直接在 main 提交"                'git commit -m "x"' "不要直接在 main 上提交"
+expect deny  "加上 -C 選項也一樣擋"                            'git -C . commit -m "x"' "不要直接在 main 上提交"
+expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"' "不要直接在 main 上提交"
+expect deny  "用完整路徑呼叫 git 也擋"                         '/usr/bin/git commit -m "x"' "不要直接在 main 上提交"
+expect ask   "在 main 上 cherry-pick 要使用者確認"             'git cherry-pick abc1234' "會直接改動 main 的歷史"
+expect ask   "在 main 上 revert 要使用者確認"                  'git revert HEAD' "會直接改動 main 的歷史"
+expect ask   "在 main 上 reset --hard 要使用者確認"            'git reset --hard feat/x' "會直接改動 main 的歷史"
 expect allow "放棄 cherry-pick 不受限制"                       'git cherry-pick --abort'
 expect allow "同一行先開新分支再提交，放行"                    'git switch -c feat/y && git commit -m "x"'
 expect allow "無關的指令放行"                                  'ls -la'
@@ -145,13 +162,13 @@ expect_evidence fail "在 main 上不能取得成果證據" "成果證據只用�
 # --- 功能分支
 git switch -q -c feat/x
 expect allow "在功能分支上提交，放行"                          'git commit -m "x"'
-expect deny  "同一行先切回 main 再提交，擋下"                  'git switch main && git commit -m "x"'
+expect deny  "同一行先切回 main 再提交，擋下"                  'git switch main && git commit -m "x"' "不要直接在 main 上提交"
 echo b > b.txt; commit work
 
 # --- 未蓋章時的合併與提 MR
-expect deny  "未蓋章不能提 MR"                                 'gh pr create --fill'
+expect deny  "未蓋章不能提 MR"                                 'gh pr create --fill' "尚未完成自審"
 git switch -q main
-expect deny  "未蓋章的分支不能合併進 main"                     'git merge --no-ff feat/x'
+expect deny  "未蓋章的分支不能合併進 main"                     'git merge --no-ff feat/x' "尚未完成自審"
 expect allow "放棄合併不受限制"                                'git merge --abort'
 expect_mark fail "在 main 上不能蓋章" "蓋章只用於功能分支"
 git switch -q feat/x
@@ -176,6 +193,16 @@ write_doc filled
 expect_mark fail "有未提交的變更不能蓋章" "還有未提交的變更"
 commit "doc 填好"
 expect_mark ok   "內容齊全，且聲明沒有看得見的成果時，可以蓋章"
+write_doc nonenote; commit "doc 的聲明後面用括號說明理由"
+expect_mark ok   "聲明後面接括號說明理由，也算聲明"
+
+mkdir -p scripts; printf '#!/bin/sh\nexit 1\n' > scripts/verify.sh; chmod +x scripts/verify.sh; commit "基線檢查會失敗"
+expect_mark fail "基線檢查沒有通過時不能蓋章" "基線檢查沒有通過"
+printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; commit "基線檢查會通過"
+expect_mark ok   "基線檢查通過後可以蓋章"
+
+write_doc noneelsewhere; commit "doc 把無成果的聲明寫在別的章節"
+expect_mark fail "「使用者看得到的變化：無」寫在別的章節不算聲明，不能蓋章" "沒有附上成果證據"
 
 # --- 蓋章的條件：成果驗收一節要附證據
 write_doc noevidence; commit "doc 沒附證據"
@@ -243,6 +270,10 @@ write_doc extralink; commit "doc 多了一個壞掉的連結"
 expect_mark fail "證據齊全，但說明裡另有一個連結指向不存在的檔案，不能蓋章" "連結指向不存在"
 write_doc scriptonly; commit "doc 只連到驗收腳本"
 expect_mark fail "只連到驗收腳本本身不算附了證據，不能蓋章" "沒有附上成果證據"
+write_doc dotslash; commit "doc 用 /./ 的寫法連到驗收腳本"
+expect_mark fail "換一種路徑寫法（/./）連到驗收腳本，也不算附了證據" "沒有附上成果證據"
+write_doc dblslash; commit "doc 用兩個斜線的寫法連到驗收腳本"
+expect_mark fail "換一種路徑寫法（兩個斜線）連到驗收腳本，也不算附了證據" "沒有附上成果證據"
 write_doc dirlink; commit "doc 只連到證據資料夾本身"
 expect_mark fail "只連到證據資料夾本身，沒有指出任何一份證據，不能蓋章" "連結指向不存在"
 echo "手寫的輸出" > docs/mr/other.txt; write_doc dotdot; commit "doc 的連結跳出了證據資料夾"
@@ -252,8 +283,27 @@ write_doc titledbad; commit "doc 有一個帶標題的壞連結"
 expect_mark fail "帶標題的連結指向不存在的檔案，不能蓋章" "連結指向不存在"
 write_doc noneplus; commit "doc 既聲明無成果又附證據"
 expect_mark fail "聲明沒有變化卻又附了證據，互相矛盾，不能蓋章" "請二選一"
+write_doc linkelsewhere; commit "doc 把證據連結寫在別的章節"
+expect_mark fail "證據連結寫在別的章節，成果驗收裡沒有，不能蓋章" "沒有附上成果證據"
+mkdir -p docs/mr/reports; echo "被忽略的日報" > docs/mr/reports/daily.txt
+write_doc untracked; commit "doc 連到沒進版本庫的檔案"
+expect_mark fail "連結指向存在、但沒進版本庫的檔案，不能蓋章" "連結指向不存在"
+rm -rf docs/mr/reports
 write_doc titled; commit "doc 的連結帶標題"
 expect_mark ok   "帶標題的連結指向關卡取得的證據，可以蓋章"
+
+stamp="$(git rev-parse --git-common-dir)/mr-gate-evidence/feat-x"; saved=$(cat "$stamp")
+printf '%s\n%s\n' 1111111111111111111111111111111111111111 "$(sed -n 2p "$stamp")" > "$stamp"
+expect_mark fail "證據紀錄裡的提交不存在時，不能蓋章" "找不到取得成果證據時的提交"
+printf '%s\n' "$saved" > "$stamp"
+expect_mark ok   "紀錄復原之後可以蓋章"
+
+write_accept withempty; write_doc emptylink; commit "驗收腳本產生了一個空白的證據檔"
+expect_evidence ok "取得含有空白檔的證據"
+commit "含有空白檔的證據"
+expect_mark fail "連結指向空白的證據檔，不能蓋章" "空白的檔案"
+write_accept ok; rm -f docs/mr/feat-x/empty.txt; write_doc linked; commit "拿掉空白的證據檔"
+expect_evidence ok "重新取得證據"
 write_doc linked; commit "doc 改回來"
 expect_mark ok   "改回正確的連結之後可以蓋章"
 
@@ -294,26 +344,26 @@ expect allow "已蓋章可以提 MR"                                 'gh pr crea
 expect allow "把 main 合併進功能分支（同步），放行"            'git merge main'
 expect allow "在功能分支上 rebase 到 main，放行"               'git rebase main'
 expect allow "推送功能分支，放行"                              'git push -u origin feat/x'
-expect ask   "強制推送要使用者確認"                            'git push --force origin feat/x'
-expect ask   "同一行先切回 main 再合併已蓋章分支，要使用者確認" 'git switch main && git merge --no-ff feat/x'
+expect ask   "強制推送要使用者確認"                            'git push --force origin feat/x' "強制推送會改寫遠端歷史"
+expect ask   "同一行先切回 main 再合併已蓋章分支，要使用者確認" 'git switch main && git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 git switch -q main
-expect ask   "已蓋章的分支合併進 main，要使用者確認"           'git merge --no-ff feat/x'
-expect ask   "合併訊息裡的文字不影響判斷"                      'git merge --no-ff -m "merge main things" feat/x'
-expect deny  "看不出合併對象時擋下"                            'git merge --no-ff "$BRANCH"'
-expect ask   "推送 main 要使用者確認"                          'git push origin main'
-expect ask   "在代管平台上合併要使用者確認"                    'gh pr merge 12 --squash'
+expect ask   "已蓋章的分支合併進 main，要使用者確認"           'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
+expect ask   "合併訊息裡的文字不影響判斷"                      'git merge --no-ff -m "merge main things" feat/x' "合併到 main 需要你本人確認"
+expect deny  "看不出合併對象時擋下"                            'git merge --no-ff "$BRANCH"' "看不出要合併哪個分支"
+expect ask   "推送 main 要使用者確認"                          'git push origin main' "推送 main 到遠端需要你本人確認"
+expect ask   "在代管平台上合併要使用者確認"                    'gh pr merge 12 --squash' "在代管平台上合併 MR 需要你本人確認"
 
 # --- 蓋章後又有新提交：章失效
 git switch -q feat/x
 echo d > d.txt; commit "蓋章後的新提交"
-expect deny  "蓋章後有新提交，不能提 MR"                       'gh pr create --fill'
+expect deny  "蓋章後有新提交，不能提 MR"                       'gh pr create --fill' "尚未完成自審"
 git switch -q main
-expect deny  "蓋章後有新提交，不能合併"                        'git merge --no-ff feat/x'
+expect deny  "蓋章後有新提交，不能合併"                        'git merge --no-ff feat/x' "尚未完成自審"
 
 # --- 真的合併時：合併提交可以落在 main
 git switch -q feat/x && bash "$gate" evidence >/dev/null 2>&1 && bash "$gate" mark >/dev/null 2>&1
 git switch -q main
-expect ask   "重新取得證據並蓋章之後，又可以合併"              'git merge --no-ff feat/x'
+expect ask   "重新取得證據並蓋章之後，又可以合併"              'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 git merge -q --no-ff --no-commit feat/x 2>/dev/null
 expect allow "合併進行中，完成合併的提交放行"                  'git commit -m "merge feat/x"'
 

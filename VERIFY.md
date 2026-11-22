@@ -22,7 +22,9 @@
 - **改動既有頁面要附前後對照。** 改動前的畫面從 `main` 取得。
 - **畫面上的數字要對得回測試。** 示範資料與手算對照測試用同一份，MR 說明裡指出截圖上的哪個數字對應哪個測試。
 - **看板要能用網址直接開到指定的頁面與個股**，截圖才不需要模擬點擊。
-- 截圖寬度固定 1440。圖表與資料表格畫在畫布上，`--expect-text` 看不到裡面的字，要靠看圖。
+- 截圖寬度固定 1440。
+- `--expect-text` 是不分大小寫的子字串比對，Plotly 圖表的標題與座標軸也算在內。要挑這次新增、而且夠獨特的文字，例如卡片的標題加數值。互動式資料表格（`st.dataframe`）是畫出來的，裡面的字比對不到，要靠看圖。
+- 啟動看板的積木預設加上 `--fail-on-text NaN`，避免算不出來的數字被拍進證據。
 - 報告樣板等程式目錄裡的 Markdown 改過之後，成果證據要重新取得。不算程式變更的路徑列在 `.claude/mr.conf`。
 - 設計方案第 11 節的每一條驗收標準，都要在某個 MR 的成果驗收裡出現。
 
@@ -67,7 +69,7 @@
 | `report/` 報告 | 用固定資料產出日報，與預期檔案比對 | 比對結果無差異 |
 | 設定檔驗證 | 寫錯的設定檔會得到中文錯誤訊息，並指出位置 | 指令輸出 |
 | 相依套件 | 說明為什麼需要；確認維護狀況與授權。升級 Streamlit 時，用專案的版本重跑截圖工具的測試：`SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | 寫在 MR 說明；測試輸出 |
-| 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項，並用 `python3 .claude/skills/mr/mutate.py` 跑過：`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/shot.mutations.json`、`scripts/verify.mutations.json` | 指令輸出 |
+| 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`，改了 `mutate.py` 要跑 `mutate.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項（一項只弄壞一處），並用 `python3 .claude/skills/mr/mutate.py` 跑過：`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/shot.mutations.json`、`.claude/skills/mr/mutate.mutations.json`、`scripts/verify.mutations.json`。這些測試與清單不在基線檢查裡，蓋章時不會自動跑 | 指令輸出 |
 
 ## 需要使用者親自驗證的事
 

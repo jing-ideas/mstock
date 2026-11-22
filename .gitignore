@@ -5,9 +5,9 @@
 .claude/settings.local.json
 
 # 執行產物：資料庫、報告、執行紀錄
-/data/
-/reports/
-/logs/
+data/
+reports/
+logs/
 
 # Python
 .venv/

@@ -36,7 +36,7 @@
       "name": "預期的文字不必落在拍攝範圍裡",
       "replace": [
         [
-          "        elif not any(match.evaluate(IN_SHOT_JS, args.viewport_only) for match in visible):",
+          "        elif not any(match.evaluate(IN_SHOT_JS, [text, args.viewport_only]) for match in visible):",
           "        elif False:"
         ]
       ]
@@ -45,8 +45,8 @@
       "name": "判斷拍攝範圍時不管是不是只拍起始畫面",
       "replace": [
         [
-          "match.evaluate(IN_SHOT_JS, args.viewport_only)",
-          "match.evaluate(IN_SHOT_JS, False)"
+          "match.evaluate(IN_SHOT_JS, [text, args.viewport_only])",
+          "match.evaluate(IN_SHOT_JS, [text, False])"
         ]
       ]
     },
@@ -54,7 +54,7 @@
       "name": "判斷拍攝範圍時不管捲動框的裁切",
       "replace": [
         [
-          "    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clipTo(parent.getBoundingClientRect());\n",
+          "    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clips.push(parent.getBoundingClientRect());\n",
           ""
         ]
       ]
@@ -117,8 +117,8 @@
       "name": "小的捲動框也拿來展開",
       "replace": [
         [
-          "    if (el.clientHeight < window.innerHeight * 0.5) continue;\n",
-          ""
+          "    if (el.dataset.shotFixed || el.clientHeight < baseHeight * 0.5) continue;\n",
+          "    if (el.dataset.shotFixed) continue;\n"
         ]
       ]
     },
@@ -126,8 +126,8 @@
       "name": "展開不完也照拍",
       "replace": [
         [
-          "    if page.evaluate(OVERFLOW_JS) > 0:\n        raise ShotError(",
-          "    if False:\n        raise ShotError("
+          "        height = target\n    raise ShotError(",
+          "        height = target\n    return\n    raise ShotError("
         ]
       ]
     },
@@ -182,6 +182,60 @@
         [
           "    if not streamlit:\n        page.wait_for_timeout(SETTLE_SECONDS * 1000)",
           "    if True:\n        page.wait_for_timeout(SETTLE_SECONDS * 1000)"
+        ]
+      ]
+    },
+    {
+      "name": "量整個元素的位置，而不是文字本身",
+      "replace": [
+        [
+          "  if (rects.length === 0) rects.push(el.getBoundingClientRect());",
+          "  rects.length = 0; rects.push(el.getBoundingClientRect());"
+        ]
+      ]
+    },
+    {
+      "name": "把 html 與 body 也當成會裁切的區塊",
+      "replace": [
+        [
+          "    if (parent === document.body || parent === document.documentElement) continue;\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "整頁拍攝時不管文字是否在文件範圍內",
+      "replace": [
+        [
+          "    : { top: -window.scrollY, left: -window.scrollX,\n        bottom: page.scrollHeight - window.scrollY, right: page.scrollWidth - window.scrollX });",
+          "    : { top: -1e9, left: -1e9, bottom: 1e9, right: 1e9 });"
+        ]
+      ]
+    },
+    {
+      "name": "固定高度的捲動框也硬要展開",
+      "replace": [
+        [
+          "    if (!taller) el.dataset.shotFixed = '1';\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "全是固定高度的捲動框時不退回原本的高度",
+      "replace": [
+        [
+          "        target = min(height + max(needed), MAX_HEIGHT) if needed else height\n",
+          "        target = min(height + max(needed), MAX_HEIGHT) if needed else trial\n"
+        ]
+      ]
+    },
+    {
+      "name": "body 不列入可展開的捲動區塊",
+      "replace": [
+        [
+          "document.querySelectorAll('body, body *')",
+          "document.querySelectorAll('body *')"
         ]
       ]
     }

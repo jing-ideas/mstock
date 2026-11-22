@@ -61,7 +61,8 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if [ -z "$hits" ]; then ok "沒有 .env 檔會進版本庫"
   else bad ".env 檔會進版本庫"; printf '%s\n' "$hits" | show; fi
 
-  hits=$(printf '%s\n' "$files" | grep -E '^(data|logs|reports)/')
+  # 任何一層的 data/、logs/、reports/ 都算，不只根目錄。
+  hits=$(printf '%s\n' "$files" | grep -E '(^|/)(data|logs|reports)/')
   if [ -z "$hits" ]; then ok "資料庫、執行紀錄、報告不會進版本庫"
   else bad "data/、logs/ 或 reports/ 底下的檔案會進版本庫"; printf '%s\n' "$hits" | show; fi
 
@@ -70,7 +71,8 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   P_LIT="[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*[[:space:]]*=[[:space:]]*[\"'][A-Za-z0-9/+_-]{16,}[\"']"
   hits=$(git grep --untracked -nIE -e "$P_ENV" -e "$P_LIT" -- . ':(exclude)*.example' 2>&1); rc=$?
   if [ "$rc" -eq 1 ]; then ok "沒有發現寫死的金鑰"
-  elif [ "$rc" -eq 0 ]; then bad "疑似有金鑰寫在檔案裡"; printf '%s\n' "$hits" | cut -c1-80 | show
+  # 只列出檔案與行號。把那一行印出來，金鑰就進了執行紀錄。
+  elif [ "$rc" -eq 0 ]; then bad "疑似有金鑰寫在檔案裡（只列出位置，不顯示內容）"; printf '%s\n' "$hits" | cut -d: -f1,2 | show
   else bad "金鑰掃描本身執行失敗"; printf '%s\n' "$hits" | show; fi
 else
   skip "機密檢查" "這裡不是 git 版本庫"

@@ -1,0 +1,123 @@
+{
+  "說明": "反向檢查工具自己的反向檢查清單。",
+  "source": ".claude/skills/mr/mutate.py",
+  "copy": [
+    ".claude/skills/mr/mutate.test.sh"
+  ],
+  "test": [
+    "bash",
+    ".claude/skills/mr/mutate.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "測試照樣通過也算抓到",
+      "replace": [
+        [
+          "    if code == 0:\n        return \"沒抓到\", \"測試照樣通過\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "測試當掉也算抓到",
+      "replace": [
+        [
+          "    if marker and not failures:\n",
+          "    if False:\n"
+        ]
+      ]
+    },
+    {
+      "name": "片段找不到時照樣跑",
+      "replace": [
+        [
+          "        if source_text.count(old) != 1:\n            return None\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "結束碼永遠是 0",
+      "replace": [
+        [
+          "    return 0 if caught == len(mutations) else 1\n",
+          "    return 0\n"
+        ]
+      ]
+    },
+    {
+      "name": "總結把沒抓到的也算進去",
+      "replace": [
+        [
+          "        caught += result == \"抓到\"\n",
+          "        caught += 1\n"
+        ]
+      ]
+    },
+    {
+      "name": "測試本來沒過也照樣做反向檢查",
+      "replace": [
+        [
+          "        if code != 0:\n            print(\"還沒改壞任何東西",
+          "        if False:\n            print(\"還沒改壞任何東西"
+        ]
+      ]
+    },
+    {
+      "name": "--only 不篩選",
+      "replace": [
+        [
+          "if not args.only or args.only in m[\"name\"]]",
+          "if True]"
+        ]
+      ]
+    },
+    {
+      "name": "跑完不清掉暫存副本",
+      "replace": [
+        [
+          "    finally:\n        shutil.rmtree(base, ignore_errors=True)\n",
+          "    finally:\n        pass\n"
+        ]
+      ]
+    },
+    {
+      "name": "直接改專案裡的檔案",
+      "replace": [
+        [
+          "    target = scratch / spec[\"source\"]\n",
+          "    target = root / spec[\"source\"]\n"
+        ]
+      ]
+    },
+    {
+      "name": "不管有沒有別的反向檢查在跑",
+      "replace": [
+        [
+          "    if not claim(base):\n",
+          "    if False:\n"
+        ]
+      ]
+    },
+    {
+      "name": "擁有者還在也照樣接手",
+      "replace": [
+        [
+          "            if owner_alive(base):\n",
+          "            if False:\n"
+        ]
+      ]
+    },
+    {
+      "name": "擁有者不在了也不接手",
+      "replace": [
+        [
+          "    except (OSError, ValueError):\n        return False\n    return True\n",
+          "    except (OSError, ValueError):\n        return True\n    return True\n"
+        ]
+      ]
+    }
+  ]
+}

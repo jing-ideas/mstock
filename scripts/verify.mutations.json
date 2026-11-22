@@ -34,15 +34,65 @@
       ]
     },
     {
-      "name": "搜尋出錯時當成沒有違規",
+      "name": "Shell 寫法的搜尋出錯時當成通過",
       "replace": [
         [
           "else bad \"Shell 腳本檢查本身執行失敗\"",
           "else ok \"Shell 腳本檢查本身執行失敗\""
-        ],
+        ]
+      ]
+    },
+    {
+      "name": "金鑰的搜尋出錯時當成通過",
+      "replace": [
         [
           "else bad \"金鑰掃描本身執行失敗\"",
           "else ok \"金鑰掃描本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "Shell 寫法守衛把任何非 0 的結束碼都當成沒有違規",
+      "replace": [
+        [
+          "if [ \"$rc\" -eq 1 ]; then ok \"變數名後面沒有直接接中文字\"",
+          "if [ \"$rc\" -ne 0 ]; then ok \"變數名後面沒有直接接中文字\""
+        ]
+      ]
+    },
+    {
+      "name": "金鑰掃描把任何非 0 的結束碼都當成沒有違規",
+      "replace": [
+        [
+          "if [ \"$rc\" -eq 1 ]; then ok \"沒有發現寫死的金鑰\"",
+          "if [ \"$rc\" -ne 0 ]; then ok \"沒有發現寫死的金鑰\""
+        ]
+      ]
+    },
+    {
+      "name": "找到金鑰時把那一行印出來",
+      "replace": [
+        [
+          "cut -d: -f1,2 | show",
+          "cut -c1-80 | show"
+        ]
+      ]
+    },
+    {
+      "name": "只檢查根目錄的 data、logs、reports",
+      "replace": [
+        [
+          "'(^|/)(data|logs|reports)/'",
+          "'^(data|logs|reports)/'"
+        ]
+      ]
+    },
+    {
+      "name": "Shell 寫法守衛不看關卡的設定檔",
+      "replace": [
+        [
+          "-- '*.sh' '.claude/mr.conf' 2>&1); rc=$?",
+          "-- '*.sh' 2>&1); rc=$?"
         ]
       ]
     }
