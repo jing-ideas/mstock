@@ -361,6 +361,222 @@
           "    \"$BASELINE_CMD\" || true"
         ]
       ]
+    },
+    {
+      "name": "同一行先切回主分支再操作，不算在主分支上",
+      "replace": [
+        [
+          "  elif has \"${G}(checkout|switch)[[:space:]]+${MAIN_BRANCH}([[:space:];&|]|$)\"; then",
+          "  elif false; then"
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上直接提交不擋",
+      "replace": [
+        [
+          "    deny \"不要直接在 ${MAIN_BRANCH} 上提交。",
+          "    : \"不要直接在 ${MAIN_BRANCH} 上提交。"
+        ]
+      ]
+    },
+    {
+      "name": "合併進行中、完成合併的那次提交也擋",
+      "replace": [
+        [
+          "     && [ ! -f \"$(git rev-parse --git-dir)/MERGE_HEAD\" ]; then",
+          "     ; then"
+        ]
+      ]
+    },
+    {
+      "name": "未蓋章也能提 MR",
+      "replace": [
+        [
+          "stamp_ok \"$current\" || deny \"分支 ${current} 尚未完成自審",
+          "true || deny \"分支 ${current} 尚未完成自審"
+        ]
+      ]
+    },
+    {
+      "name": "未蓋章的分支也能合併進主分支",
+      "replace": [
+        [
+          "[ -z \"$missing\" ] || deny \"分支${missing} 尚未完成自審",
+          "true || deny \"分支${missing} 尚未完成自審"
+        ]
+      ]
+    },
+    {
+      "name": "章過期了也算數",
+      "replace": [
+        [
+          "  [ \"$tip\" = \"$stamp\" ]\n",
+          "  true\n"
+        ]
+      ]
+    },
+    {
+      "name": "合併進主分支不用使用者確認",
+      "replace": [
+        [
+          "    ask \"合併到 ${MAIN_BRANCH} 需要你本人確認。",
+          "    : \"合併到 ${MAIN_BRANCH} 需要你本人確認。"
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上 cherry-pick、revert 這類操作不用確認",
+      "replace": [
+        [
+          "    ask \"這個操作會直接改動 ${MAIN_BRANCH} 的歷史，需要你本人確認。\"",
+          "    :"
+        ]
+      ]
+    },
+    {
+      "name": "在代管平台上合併不用確認",
+      "replace": [
+        [
+          "  if has \"${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge\"; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "強制推送不用確認",
+      "replace": [
+        [
+          "      ask \"強制推送會改寫遠端歷史，需要你本人確認。\"",
+          "      :"
+        ]
+      ]
+    },
+    {
+      "name": "參照前面的加號不算強制推送",
+      "replace": [
+        [
+          " \\\n       || has \"${G}push.*[[:space:]]\\+[^[:space:]]\"; then",
+          "; then"
+        ]
+      ]
+    },
+    {
+      "name": "鏡像推送不算強制推送",
+      "replace": [
+        [
+          "(--force|--force-with-lease|-f|--mirror)",
+          "(--force|--force-with-lease|-f)"
+        ]
+      ]
+    },
+    {
+      "name": "人不在主分支上時，推送主分支不用確認",
+      "replace": [
+        [
+          "       || has \"${G}push.*[[:space:]:]${Q}(refs/heads/)?${MAIN_BRANCH}${END}\" \\\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "不認完整的參照名稱 refs/heads/main",
+      "replace": [
+        [
+          "${Q}(refs/heads/)?${MAIN_BRANCH}${END}",
+          "${Q}${MAIN_BRANCH}${END}"
+        ]
+      ]
+    },
+    {
+      "name": "主分支名稱包在引號裡就不認",
+      "replace": [
+        [
+          "local Q=\"[\\\"']?\" END=",
+          "local Q=\"\" END="
+        ]
+      ]
+    },
+    {
+      "name": "主分支名稱後面緊接著分號就不認",
+      "replace": [
+        [
+          "END=\"([[:space:];&|)\\\"']|\\$)\"",
+          "END=\"([[:space:]\\\"']|\\$)\""
+        ]
+      ]
+    },
+    {
+      "name": "不檢查主分支名稱在哪裡結束（maintenance 也當成 main）",
+      "replace": [
+        [
+          "(refs/heads/)?${MAIN_BRANCH}${END}\"",
+          "(refs/heads/)?${MAIN_BRANCH}\""
+        ]
+      ]
+    },
+    {
+      "name": "不檢查主分支名稱從哪裡開始（feat/main 也當成 main）",
+      "replace": [
+        [
+          "push.*[[:space:]:]${Q}(refs/heads/)?",
+          "push.*[[:space:]:/]${Q}(refs/heads/)?"
+        ]
+      ]
+    },
+    {
+      "name": "用 --all 一次推送所有分支不用確認",
+      "replace": [
+        [
+          "(--all|--branches)",
+          "(--branches)"
+        ]
+      ]
+    },
+    {
+      "name": "用 --branches 一次推送所有分支不用確認",
+      "replace": [
+        [
+          "(--all|--branches)",
+          "(--all)"
+        ]
+      ]
+    },
+    {
+      "name": "找不到基線檢查時不拒絕",
+      "replace": [
+        [
+          "    [ -f \"$BASELINE_CMD\" ] || die \"找不到基線檢查",
+          "    true || die \"找不到基線檢查"
+        ]
+      ]
+    },
+    {
+      "name": "基線檢查沒有執行權限時不拒絕",
+      "replace": [
+        [
+          "    [ -x \"$BASELINE_CMD\" ] || die \"基線檢查 ${BASELINE_CMD} 沒有執行權限",
+          "    true || die \"基線檢查 ${BASELINE_CMD} 沒有執行權限"
+        ]
+      ]
+    },
+    {
+      "name": "基線檢查不能執行時整段略過（改回原本的寫法）",
+      "replace": [
+        [
+          "  if [ -n \"$BASELINE_CMD\" ]; then",
+          "  if [ -x \"$BASELINE_CMD\" ]; then"
+        ]
+      ]
+    },
+    {
+      "name": "專案明確表示沒有基線檢查時也拒絕",
+      "replace": [
+        [
+          "  if [ -n \"$BASELINE_CMD\" ]; then",
+          "  if true; then"
+        ]
+      ]
     }
   ]
 }

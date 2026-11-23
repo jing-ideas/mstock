@@ -23,7 +23,7 @@ set -u
 
 MAIN_BRANCH="main"                 # 受保護的主分支
 MR_DOC_DIR="docs/mr"               # MR 說明：<MR_DOC_DIR>/<分支名，斜線換成連字號>.md；成果證據在同名資料夾
-BASELINE_CMD="scripts/verify.sh"   # 一鍵基線檢查
+BASELINE_CMD="scripts/verify.sh"   # 一鍵基線檢查。找不到或不能執行時拒絕蓋章；沒有基線檢查的專案明確設成空字串
 PLACEHOLDER="（待填"                # 樣板中代表「還沒填」的記號。不含右括號，「（待填）」與「（待填：…）」都算
 ACCEPT_SCRIPT="accept.sh"          # 驗收腳本的檔名，放在成果證據資料夾裡
 NO_OUTCOME="使用者看得到的變化：無"   # 沒有任何看得見的成果時，在「成果驗收」一節寫這句並說明理由
@@ -191,10 +191,18 @@ hook() {
     ask "在代管平台上合併 MR 需要你本人確認。"
   fi
   if has "${G}push([[:space:]]|$)"; then
-    if has "${G}push.*[[:space:]](--force|--force-with-lease|-f)([[:space:]=]|$)"; then
+    # 強制推送有三種寫法：--force 系列的選項、--mirror，以及參照前面的加號（例如 +feat/x、+HEAD:main）。
+    if has "${G}push.*[[:space:]](--force|--force-with-lease|-f|--mirror)([[:space:]=]|$)" \
+       || has "${G}push.*[[:space:]]\+[^[:space:]]"; then
       ask "強制推送會改寫遠端歷史，需要你本人確認。"
     fi
-    if [ "$effective" = "$MAIN_BRANCH" ] || has "${G}push.*[[:space:]:]${MAIN_BRANCH}([[:space:]]|$)"; then
+    # 推送主分支：人在主分支上；或參數裡點名了主分支；或一次推送所有分支。
+    # 點名主分支的寫法：main、HEAD:main、refs/heads/main、HEAD:refs/heads/main，可以包在引號裡，
+    # 後面可以緊接著 ; & | )。名字裡只是含有主分支名稱的其他分支（feat/main-page）不算。
+    local Q="[\"']?" END="([[:space:];&|)\"']|\$)"
+    if [ "$effective" = "$MAIN_BRANCH" ] \
+       || has "${G}push.*[[:space:]:]${Q}(refs/heads/)?${MAIN_BRANCH}${END}" \
+       || has "${G}push.*[[:space:]](--all|--branches)([[:space:]]|$)"; then
       ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
     fi
   fi
@@ -327,7 +335,10 @@ mark() {
   check_links "$doc"
   check_outcome "$branch" "$doc"
 
-  if [ -x "$BASELINE_CMD" ]; then
+  # 基線檢查找不到或不能執行時要拒絕，不能當成「沒有基線檢查」而略過。
+  if [ -n "$BASELINE_CMD" ]; then
+    [ -f "$BASELINE_CMD" ] || die "找不到基線檢查 ${BASELINE_CMD}，不能蓋章。這個專案如果真的沒有基線檢查，請在 .claude/mr.conf 寫 BASELINE_CMD=\"\"。"
+    [ -x "$BASELINE_CMD" ] || die "基線檢查 ${BASELINE_CMD} 沒有執行權限，不能蓋章。請執行 chmod +x ${BASELINE_CMD} 並提交。"
     "$BASELINE_CMD" || die "基線檢查沒有通過，不能蓋章。"
   fi
 

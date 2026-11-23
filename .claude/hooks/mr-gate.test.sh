@@ -145,7 +145,9 @@ write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored|withe
 
 # --- 主分支上的提交
 expect allow "版本庫還沒有任何提交時，可以在 main 做第一次提交" 'git commit -m "init"'
-echo a > a.txt; echo 'reports/' > .gitignore; commit init
+echo a > a.txt; echo 'reports/' > .gitignore
+mkdir -p scripts; printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; chmod +x scripts/verify.sh
+commit init
 expect deny  "已有提交後，不能直接在 main 提交"                'git commit -m "x"' "不要直接在 main 上提交"
 expect deny  "加上 -C 選項也一樣擋"                            'git -C . commit -m "x"' "不要直接在 main 上提交"
 expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"' "不要直接在 main 上提交"
@@ -196,9 +198,17 @@ expect_mark ok   "內容齊全，且聲明沒有看得見的成果時，可以�
 write_doc nonenote; commit "doc 的聲明後面用括號說明理由"
 expect_mark ok   "聲明後面接括號說明理由，也算聲明"
 
-mkdir -p scripts; printf '#!/bin/sh\nexit 1\n' > scripts/verify.sh; chmod +x scripts/verify.sh; commit "基線檢查會失敗"
+# --- 蓋章的條件：基線檢查。找不到或不能執行都要拒絕，不能當成沒有基線檢查而略過。
+printf '#!/bin/sh\nexit 1\n' > scripts/verify.sh; commit "基線檢查會失敗"
 expect_mark fail "基線檢查沒有通過時不能蓋章" "基線檢查沒有通過"
-printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; commit "基線檢查會通過"
+chmod -x scripts/verify.sh; commit "基線檢查沒有執行權限"
+expect_mark fail "基線檢查沒有執行權限時不能蓋章" "沒有執行權限"
+git rm -q scripts/verify.sh; commit "基線檢查不見了"
+expect_mark fail "找不到基線檢查時不能蓋章" "找不到基線檢查"
+mkdir -p .claude; echo 'BASELINE_CMD=""' > .claude/mr.conf; commit "專案設定：沒有基線檢查"
+expect_mark ok   "專案在設定裡明確表示沒有基線檢查時，可以蓋章"
+git rm -q .claude/mr.conf
+mkdir -p scripts; printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; chmod +x scripts/verify.sh; commit "基線檢查會通過"
 expect_mark ok   "基線檢查通過後可以蓋章"
 
 write_doc noneelsewhere; commit "doc 把無成果的聲明寫在別的章節"
@@ -345,6 +355,20 @@ expect allow "把 main 合併進功能分支（同步），放行"            'g
 expect allow "在功能分支上 rebase 到 main，放行"               'git rebase main'
 expect allow "推送功能分支，放行"                              'git push -u origin feat/x'
 expect ask   "強制推送要使用者確認"                            'git push --force origin feat/x' "強制推送會改寫遠端歷史"
+expect ask   "參照前面加上加號也是強制推送"                    'git push origin +feat/x' "強制推送會改寫遠端歷史"
+expect ask   "鏡像推送也是強制推送"                            'git push --mirror origin' "強制推送會改寫遠端歷史"
+# 人在功能分支上，把東西推到遠端的 main：每一種寫法都要使用者確認。
+expect ask   "從功能分支推送 main 要使用者確認"                'git push origin main' "推送 main 到遠端需要你本人確認"
+expect ask   "把目前的提交推到遠端的 main"                     'git push origin HEAD:main' "推送 main 到遠端需要你本人確認"
+expect ask   "用完整的參照名稱推到遠端的 main"                 'git push origin HEAD:refs/heads/main' "推送 main 到遠端需要你本人確認"
+expect ask   "單獨寫完整的參照名稱"                            'git push origin refs/heads/main' "推送 main 到遠端需要你本人確認"
+expect ask   "主分支名稱包在引號裡"                            'git push origin "main"' "推送 main 到遠端需要你本人確認"
+expect ask   "主分支名稱後面緊接著分號"                        'git push origin main;echo 完成' "推送 main 到遠端需要你本人確認"
+expect ask   "一次推送所有分支"                                'git push --all origin' "推送 main 到遠端需要你本人確認"
+expect ask   "一次推送所有分支的另一種寫法"                    'git push origin --branches' "推送 main 到遠端需要你本人確認"
+expect allow "名字裡含有 main 的其他分支，放行"                'git push origin feat/main-page'
+expect allow "名字以 main 開頭的其他分支，放行"                'git push origin maintenance'
+expect allow "推到遠端名字裡含有 main 的其他分支，放行"        'git push origin feat/x:refs/heads/feat/main'
 expect ask   "同一行先切回 main 再合併已蓋章分支，要使用者確認" 'git switch main && git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 git switch -q main
 expect ask   "已蓋章的分支合併進 main，要使用者確認"           'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
