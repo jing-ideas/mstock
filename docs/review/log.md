@@ -50,7 +50,7 @@
 
 ### 成果驗收 MR 留下來還沒修的項目
 
-編號是 `docs/mr/feat-acceptance-evidence.md` 第 8 節的編號。分配的前提是使用者選擇「現在合併，沒修的排進後面的 MR」；如果選擇先修完再合併，這一段在那時清空。
+編號是 `docs/mr/feat-acceptance-evidence.md` 第 8 節的編號。使用者在 2026-11-24 決定現在合併，沒修的排進後面的 MR。每修掉一項，就從這裡刪掉。
 
 接上 GitHub 的 MR：
 
