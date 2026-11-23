@@ -31,26 +31,49 @@ elif [ -f .claude/hooks/mr-gate.test.sh ]; then
   else bad "關卡自我測試沒有通過"; printf '%s\n' "$out" | show; fi
 fi
 
+# ------------------------------------------------------------ Shell 腳本的寫法
+section "Shell 腳本"
+
+# macOS 內建的 bash 3.2 會把緊接在變數名後面的中文字（的第一個位元組）當成變數名的一部分，
+# 於是變數名後面緊接全形括號或中文字時，會變成讀取一個不存在的變數。這種錯只有走到那一行
+# 才會發作，而那一行通常是平常走不到的錯誤處理，所以用機器擋。正確寫法是 "${name}（…"。
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  hits=$(LC_ALL=C git grep --untracked -nIE -e '\$[A-Za-z_][A-Za-z0-9_]*[^ -~[:space:]]' \
+           -- '*.sh' '.claude/mr.conf' 2>&1); rc=$?
+  # git grep 的結束碼：0 是找到了，1 是沒找到，其他是搜尋本身出錯。出錯不能當成沒找到。
+  if [ "$rc" -eq 1 ]; then ok "變數名後面沒有直接接中文字"
+  elif [ "$rc" -eq 0 ]; then bad "變數名後面直接接了中文字，請改用 \${名稱} 的寫法"; printf '%s\n' "$hits" | cut -c1-120 | show
+  else bad "Shell 腳本檢查本身執行失敗"; printf '%s\n' "$hits" | show; fi
+else
+  skip "Shell 腳本檢查" "這裡不是 git 版本庫"
+fi
+
 # ------------------------------------------------------------ 機密與私人資料
 section "機密與私人資料"
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  files=$(git ls-files --cached --others --exclude-standard)
+  # 列不出檔案時，下面的檢查會因為清單是空的而全部「通過」，所以要先確認這一步成功。
+  if ! files=$(git ls-files --cached --others --exclude-standard 2>&1); then
+    bad "無法列出版本庫的檔案"; printf '%s\n' "$files" | show; files=""
+  fi
 
   hits=$(printf '%s\n' "$files" | grep -E '(^|/)\.env($|\.)' | grep -Ev '\.env\.example$')
   if [ -z "$hits" ]; then ok "沒有 .env 檔會進版本庫"
   else bad ".env 檔會進版本庫"; printf '%s\n' "$hits" | show; fi
 
-  hits=$(printf '%s\n' "$files" | grep -E '^(data|logs|reports)/')
+  # 任何一層的 data/、logs/、reports/ 都算，不只根目錄。
+  hits=$(printf '%s\n' "$files" | grep -E '(^|/)(data|logs|reports)/')
   if [ -z "$hits" ]; then ok "資料庫、執行紀錄、報告不會進版本庫"
   else bad "data/、logs/ 或 reports/ 底下的檔案會進版本庫"; printf '%s\n' "$hits" | show; fi
 
   # 基本防線：環境變數式的金鑰，以及寫死在常數裡的金鑰。這不是完整的掃描，高風險變更另有安全審查。
   P_ENV='^[[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*=[A-Za-z0-9/+_.-]{12,}[[:space:]]*$'
   P_LIT="[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*[[:space:]]*=[[:space:]]*[\"'][A-Za-z0-9/+_-]{16,}[\"']"
-  hits=$(git grep --untracked -nIE -e "$P_ENV" -e "$P_LIT" -- . ':(exclude)*.example' 2>/dev/null)
-  if [ -z "$hits" ]; then ok "沒有發現寫死的金鑰"
-  else bad "疑似有金鑰寫在檔案裡"; printf '%s\n' "$hits" | cut -c1-80 | show; fi
+  hits=$(git grep --untracked -nIE -e "$P_ENV" -e "$P_LIT" -- . ':(exclude)*.example' 2>&1); rc=$?
+  if [ "$rc" -eq 1 ]; then ok "沒有發現寫死的金鑰"
+  # 只列出檔案與行號。把那一行印出來，金鑰就進了執行紀錄。
+  elif [ "$rc" -eq 0 ]; then bad "疑似有金鑰寫在檔案裡（只列出位置，不顯示內容）"; printf '%s\n' "$hits" | cut -d: -f1,2 | show
+  else bad "金鑰掃描本身執行失敗"; printf '%s\n' "$hits" | show; fi
 else
   skip "機密檢查" "這裡不是 git 版本庫"
 fi

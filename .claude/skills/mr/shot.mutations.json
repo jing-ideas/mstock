@@ -1,0 +1,243 @@
+{
+  "說明": "截圖工具的反向檢查清單。需要 uv 與 Google Chrome，會啟動示範頁面，跑完約需數分鐘。",
+  "source": ".claude/skills/mr/shot.py",
+  "copy": [
+    ".claude/skills/mr/shot.test.sh",
+    ".claude/skills/mr/serve.sh",
+    ".claude/skills/mr/shot.py.lock",
+    ".claude/skills/mr/testdata"
+  ],
+  "test": [
+    "bash",
+    ".claude/skills/mr/shot.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "不檢查預期的文字",
+      "replace": [
+        [
+          "    for text in args.expect_text:\n        visible =",
+          "    for text in []:\n        visible ="
+        ]
+      ]
+    },
+    {
+      "name": "藏起來的字也算看得到",
+      "replace": [
+        [
+          "for match in page.get_by_text(text).all() if match.is_visible()]",
+          "for match in page.get_by_text(text).all()]"
+        ]
+      ]
+    },
+    {
+      "name": "預期的文字不必落在拍攝範圍裡",
+      "replace": [
+        [
+          "        elif not any(match.evaluate(IN_SHOT_JS, [text, args.viewport_only]) for match in visible):",
+          "        elif False:"
+        ]
+      ]
+    },
+    {
+      "name": "判斷拍攝範圍時不管是不是只拍起始畫面",
+      "replace": [
+        [
+          "match.evaluate(IN_SHOT_JS, [text, args.viewport_only])",
+          "match.evaluate(IN_SHOT_JS, [text, False])"
+        ]
+      ]
+    },
+    {
+      "name": "判斷拍攝範圍時不管捲動框的裁切",
+      "replace": [
+        [
+          "    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clips.push(parent.getBoundingClientRect());\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "預期的文字不是必填",
+      "replace": [
+        [
+          "action=\"append\", required=True, metavar=\"文字\"",
+          "action=\"append\", default=[], metavar=\"文字\""
+        ]
+      ]
+    },
+    {
+      "name": "不檢查不該出現的文字",
+      "replace": [
+        [
+          "        if text in body:",
+          "        if False:"
+        ]
+      ]
+    },
+    {
+      "name": "失敗時不移除舊圖",
+      "replace": [
+        [
+          "    out.unlink(missing_ok=True)\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "不執行點擊",
+      "replace": [
+        [
+          "                page.get_by_text(text, exact=True).first.click()\n",
+          "                pass\n"
+        ]
+      ]
+    },
+    {
+      "name": "不展開整份文件",
+      "replace": [
+        [
+          "full_page=not args.viewport_only",
+          "full_page=False"
+        ]
+      ]
+    },
+    {
+      "name": "不展開內層的捲動區塊",
+      "replace": [
+        [
+          "            if not args.viewport_only:\n                expand(",
+          "            if False:\n                expand("
+        ]
+      ]
+    },
+    {
+      "name": "小的捲動框也拿來展開",
+      "replace": [
+        [
+          "    if (el.dataset.shotFixed || el.clientHeight < baseHeight * 0.5) continue;\n",
+          "    if (el.dataset.shotFixed) continue;\n"
+        ]
+      ]
+    },
+    {
+      "name": "展開不完也照拍",
+      "replace": [
+        [
+          "        height = target\n    raise ShotError(",
+          "        height = target\n    return\n    raise ShotError("
+        ]
+      ]
+    },
+    {
+      "name": "不檢查網頁回應的狀態碼",
+      "replace": [
+        [
+          "            if response is not None and response.status >= 400:",
+          "            if False:"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查頁面程式的錯誤",
+      "replace": [
+        [
+          "for error in script_errors if error]",
+          "for error in []]"
+        ]
+      ]
+    },
+    {
+      "name": "不自動認出 Streamlit",
+      "replace": [
+        [
+          "            streamlit = bool(page.evaluate(IS_STREAMLIT_JS))",
+          "            streamlit = False"
+        ]
+      ]
+    },
+    {
+      "name": "聲明是 Streamlit 卻不驗證",
+      "replace": [
+        [
+          "            if args.streamlit and not streamlit:",
+          "            if False:"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查 Streamlit 的例外",
+      "replace": [
+        [
+          "        for box in page.locator(STREAMLIT_ERROR).all():",
+          "        for box in []:"
+        ]
+      ]
+    },
+    {
+      "name": "不等 Streamlit 跑完",
+      "replace": [
+        [
+          "    if not streamlit:\n        page.wait_for_timeout(SETTLE_SECONDS * 1000)",
+          "    if True:\n        page.wait_for_timeout(SETTLE_SECONDS * 1000)"
+        ]
+      ]
+    },
+    {
+      "name": "量整個元素的位置，而不是文字本身",
+      "replace": [
+        [
+          "  if (rects.length === 0) rects.push(el.getBoundingClientRect());",
+          "  rects.length = 0; rects.push(el.getBoundingClientRect());"
+        ]
+      ]
+    },
+    {
+      "name": "把 html 與 body 也當成會裁切的區塊",
+      "replace": [
+        [
+          "    if (parent === document.body || parent === document.documentElement) continue;\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "整頁拍攝時不管文字是否在文件範圍內",
+      "replace": [
+        [
+          "    : { top: -window.scrollY, left: -window.scrollX,\n        bottom: page.scrollHeight - window.scrollY, right: page.scrollWidth - window.scrollX });",
+          "    : { top: -1e9, left: -1e9, bottom: 1e9, right: 1e9 });"
+        ]
+      ]
+    },
+    {
+      "name": "固定高度的捲動框也硬要展開",
+      "replace": [
+        [
+          "    if (!taller) el.dataset.shotFixed = '1';\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "全是固定高度的捲動框時不退回原本的高度",
+      "replace": [
+        [
+          "        target = min(height + max(needed), MAX_HEIGHT) if needed else height\n",
+          "        target = min(height + max(needed), MAX_HEIGHT) if needed else trial\n"
+        ]
+      ]
+    },
+    {
+      "name": "body 不列入可展開的捲動區塊",
+      "replace": [
+        [
+          "document.querySelectorAll('body, body *')",
+          "document.querySelectorAll('body *')"
+        ]
+      ]
+    }
+  ]
+}

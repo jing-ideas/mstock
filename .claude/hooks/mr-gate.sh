@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # MR 關卡：確保提 MR 或合併之前，「目前這個提交」已經走完自審流程。
 #
-#   mr-gate.sh hook     由 Claude Code 的 PreToolUse hook 呼叫，從標準輸入讀取 JSON
-#   mr-gate.sh mark     自審完成後呼叫：檢查 MR 說明與基線，然後為目前提交蓋章
-#   mr-gate.sh status   顯示目前分支的蓋章狀態
+#   mr-gate.sh hook       由 Claude Code 的 PreToolUse hook 呼叫，從標準輸入讀取 JSON
+#   mr-gate.sh evidence   執行這個 MR 的驗收腳本產生成果證據，並記下證據對應的提交
+#   mr-gate.sh mark       自審完成後呼叫：檢查 MR 說明、成果證據與基線，然後為目前提交蓋章
+#   mr-gate.sh status     顯示目前分支的蓋章狀態
 #
 # 三條規則：
 #   1. 不在主分支上直接提交（第一次提交與合併提交除外）。
 #   2. 分支沒有蓋章，或蓋章之後又有新提交，就不能提 MR，也不能合併進主分支。
 #   3. 合併進主分支、推送主分支、強制推送，一律交給使用者本人確認。
 #
-# 章蓋在 .git/mr-gate/ 裡，不進版本庫，也不會弄髒工作區。
-# 這支腳本與專案無關。專案若要改預設值，在 .claude/mr.conf 覆寫下面四個變數。
+# 成果證據：每個 MR 要從使用者看得到的地方（畫面、指令輸出、報告）拿出證據。
+# 證據由 MR 自己的驗收腳本產生，放在 <MR_DOC_DIR>/<分支名>/ 底下。
+# 關卡記下兩件事：證據是在哪個提交上取得的，以及證據資料夾當時的內容。
+# 之後程式改過，或資料夾的內容與當時不同，證據就不算數，必須重新取得才能蓋章。
+#
+# 章與證據的紀錄放在 .git 裡，不進版本庫，也不會弄髒工作區。
+# 這支腳本與專案無關。專案若要改預設值，在 .claude/mr.conf 覆寫下面的變數。
 
 set -u
 
 MAIN_BRANCH="main"                 # 受保護的主分支
-MR_DOC_DIR="docs/mr"               # MR 說明：<MR_DOC_DIR>/<分支名，斜線換成連字號>.md
+MR_DOC_DIR="docs/mr"               # MR 說明：<MR_DOC_DIR>/<分支名，斜線換成連字號>.md；成果證據在同名資料夾
 BASELINE_CMD="scripts/verify.sh"   # 一鍵基線檢查
-PLACEHOLDER="（待填）"              # MR 說明樣板中代表「還沒填」的記號
+PLACEHOLDER="（待填"                # 樣板中代表「還沒填」的記號。不含右括號，「（待填）」與「（待填：…）」都算
+ACCEPT_SCRIPT="accept.sh"          # 驗收腳本的檔名，放在成果證據資料夾裡
+NO_OUTCOME="使用者看得到的變化：無"   # 沒有任何看得見的成果時，在「成果驗收」一節寫這句並說明理由
+NEUTRAL_PATHS=""                   # 取得證據之後仍可改動、不會讓證據過時的路徑。預設只有 MR 說明目錄。
+                                   # 以空白分隔，用 git 的 glob 寫法：* 不跨目錄，** 跨目錄。寧可少列。
 
 say()  { printf '%s\n' "$*" >&2; }
 die()  { say "MR 關卡：$*"; exit 1; }
@@ -35,6 +45,53 @@ enter_repo() {
 }
 
 stamp_file() { printf '%s/mr-gate/%s' "$(git rev-parse --git-common-dir)" "$(slug "$1")"; }
+
+evidence_dir()   { printf '%s/%s' "$MR_DOC_DIR" "$(slug "$1")"; }
+evidence_stamp() { printf '%s/mr-gate-evidence/%s' "$(git rev-parse --git-common-dir)" "$(slug "$1")"; }
+
+# MR 說明的章節是二級標題，可帶編號，例如「## 8. 自審結果」。標題要以章節名稱開頭才算。
+# has_section 與 section_of 用同一條規則，免得「章節存在」與「章節內文」認的不是同一節。
+section_re()  { printf '^## ([0-9]+[.] )?%s' "$1"; }
+has_section() { grep -Eq -- "$(section_re "$2")" "$1"; }
+# 印出某個章節的內文：從該標題的下一行，到下一個二級標題之前。
+section_of()  { awk -v re="$(section_re "$2")" '/^## /{p = ($0 ~ re); next} p' "$1"; }
+
+# 證據資料夾此刻的內容雜湊，等同於全部提交之後 git 為這個資料夾記錄的 tree。
+evidence_tree() {
+  local index tree rc
+  index=$(mktemp "${TMPDIR:-/tmp}/mr-index.XXXXXX") || return 1
+  rm -f "$index"   # 只借用檔名，索引檔要由 git 自己建立
+  tree=$(GIT_INDEX_FILE="$index" git add -A -- "$1" >/dev/null 2>&1 \
+         && GIT_INDEX_FILE="$index" git write-tree --prefix="$1/" 2>/dev/null); rc=$?
+  rm -f "$index"
+  [ "$rc" -eq 0 ] && [ -n "$tree" ] && printf '%s\n' "$tree"
+}
+
+# 從標準輸入的 Markdown 取出所有相對連結（含圖片）的目標，一行一個。網址與頁內錨點不算。
+# 目標取到第一個空白為止，所以 ![圖](路徑 "標題") 這種帶標題的寫法也抓得到。
+# 路徑裡多餘的「/./」與重複的斜線會先拿掉，同一個檔案只會有一種寫法。
+doc_links() {
+  grep -oE '\]\([^)]*\)' \
+    | sed -e 's/^](//' -e 's/)$//' -e 's/^[[:space:]]*<\{0,1\}//' -e 's/[[:space:]>].*$//' \
+          -e 's/[#?].*$//' -e ':again' -e 's|/\./|/|' -e 'tagain' -e 's|//*|/|g' -e 's|^\./||' \
+    | grep -Ev '^([a-zA-Z][a-zA-Z0-9+.-]*:|$)' || true
+}
+
+# 連結目標是不是證據資料夾裡的檔案。驗收腳本本身、資料夾本身、含 .. 的路徑都不算。
+is_evidence_link() {  # is_evidence_link <分支名換成連字號後的資料夾名> <連結目標>
+  case "$2" in
+    *..*) return 1 ;;
+    "$1/${ACCEPT_SCRIPT}") return 1 ;;
+    "$1"/?*) return 0 ;;
+  esac
+  return 1
+}
+
+# 證據資料夾裡 git 會收進版本庫的檔案（已追蹤的，加上未追蹤且沒被忽略的），一行一個。
+evidence_files() { git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "$1"; }
+
+# 工作區中，MR 說明目錄以外的未提交變更。
+dirty_outside_docs() { git status --porcelain --untracked-files=all -- . ":(exclude)${MR_DOC_DIR}"; }
 
 # 章存在，而且等於該分支最新的提交，才算通過。
 stamp_ok() {
@@ -144,7 +201,107 @@ hook() {
   exit 0
 }
 
+# ------------------------------------------------------------ evidence 模式
+
+evidence() {
+  enter_repo "$PWD" || die "這裡不是 git 版本庫"
+  local branch dir script stage rc=0 leftover ignored tree top=$PWD
+  branch=$(git symbolic-ref --short -q HEAD) || die "目前不在任何分支上"
+  [ "$branch" != "$MAIN_BRANCH" ] || die "目前在 ${MAIN_BRANCH} 上。成果證據只用於功能分支。"
+  dir=$(evidence_dir "$branch"); script="${dir}/${ACCEPT_SCRIPT}"
+  [ -f "$script" ] || die "找不到驗收腳本：${script}。它要接受一個輸出目錄作為參數，用示範資料啟動真正的產品，把截圖或實際輸出存進去。"
+  [ -z "$(dirty_outside_docs)" ] || die "程式還有未提交的變更。成果證據必須來自已提交的程式，請先提交。"
+
+  # 驗收腳本寫進空的暫存目錄，全部成功才換進證據資料夾。
+  # 這樣資料夾裡只會有這次產出的東西；腳本中途失敗時，原有的證據原封不動。
+  stage=$(mktemp -d "${TMPDIR:-/tmp}/mr-evidence.XXXXXX") || die "無法建立暫存目錄"
+  give_up() { rm -rf "$stage"; die "$@"; }
+  say "MR 關卡：執行驗收腳本 ${script}"
+  bash "$script" "$stage" || rc=$?
+  [ "$rc" -eq 0 ] || give_up "驗收腳本執行失敗（結束碼 ${rc}），沒有記錄成果證據。先修好問題再重跑。"
+  [ -z "$(dirty_outside_docs)" ] || give_up "驗收腳本改動了 ${MR_DOC_DIR}/ 以外的檔案。證據只能寫進它收到的輸出目錄。"
+  [ -n "$(find "$stage" -type f | head -n 1)" ] || give_up "驗收腳本沒有產生任何檔案。"
+  [ ! -e "${stage}/${ACCEPT_SCRIPT}" ] || give_up "驗收腳本產生了與自己同名的檔案（${ACCEPT_SCRIPT}）。"
+
+  # 會被 .gitignore 忽略的證據檔無法提交，等於沒有證據。
+  ignored=$(cd "$stage" && find . -type f | while IFS= read -r f; do
+              git -C "$top" check-ignore -q -- "${dir}/${f#./}" && printf '%s/%s\n' "$dir" "${f#./}"; done)
+  if [ -n "$ignored" ]; then
+    say "$ignored"
+    give_up "上面這些證據檔會被 .gitignore 忽略，無法提交。請換個檔名或資料夾名。"
+  fi
+
+  # 資料夾裡原有、這次卻沒有產出的檔案，不是可以重新產生的證據。不自動刪除，交給作者決定。
+  # 只有頂層的驗收腳本例外；隱藏檔與子資料夾裡的檔案一視同仁。
+  leftover=$(evidence_files "$dir" | while IFS= read -r f; do
+               [ "$f" != "$script" ] && [ -e "$f" ] && [ ! -e "${stage}/${f#"$dir"/}" ] && printf '%s\n' "$f"; done)
+  if [ -n "$leftover" ]; then
+    say "$leftover"
+    give_up "上面這些檔案不是這次驗收腳本產生的。請刪掉，或改由驗收腳本產生。證據資料夾裡只放可以重新產生的東西。"
+  fi
+
+  cp -R "${stage}/." "${dir}/" || give_up "無法把證據寫進 ${dir}/"
+  rm -rf "$stage"
+  tree=$(evidence_tree "$dir") || die "無法計算證據資料夾的內容雜湊"
+  mkdir -p "$(dirname "$(evidence_stamp "$branch")")"
+  { git rev-parse HEAD; printf '%s\n' "$tree"; } > "$(evidence_stamp "$branch")"
+  evidence_files "$dir" | grep -vxF -- "$script" | sort
+  printf 'MR 關卡：成果證據已取得，對應提交 %s。請逐一打開上面的檔案親眼檢查，再寫進 MR 說明。\n' \
+    "$(git rev-parse --short HEAD)"
+}
+
 # ---------------------------------------------------------------- mark 模式
+
+# MR 說明裡的相對連結都必須指向已提交、非空的一般檔案（不能是資料夾）。壞掉的圖片連結等於沒有證據。
+check_links() {
+  local doc=$1 base target
+  base=$(dirname "$doc")
+  while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    { [ -f "${base}/${target}" ] && [ -s "${base}/${target}" ] \
+      && git ls-files --error-unmatch -- "${base}/${target}" >/dev/null 2>&1; } \
+      || die "MR 說明裡的連結指向不存在、未提交或空白的檔案：${target}"
+  done <<EOF
+$(doc_links < "$doc")
+EOF
+}
+
+# 「成果驗收」一節必須連到證據資料夾裡的檔案，而且證據是在目前的程式上取得的。
+check_outcome() {
+  local branch=$1 doc=$2 dir sec target n=0 es sha tree p changed ex
+  dir=$(evidence_dir "$branch")
+  sec=$(section_of "$doc" "成果驗收")
+
+  while IFS= read -r target; do
+    if is_evidence_link "$(slug "$branch")" "$target"; then n=$((n + 1)); fi
+  done <<EOF
+$(printf '%s\n' "$sec" | doc_links)
+EOF
+
+  # 明確聲明沒有使用者看得到的變化時不需要證據。聲明要在一行的開頭，而且「無」之後就是標點、
+  # 括號或行尾：在句子裡引述不算，「…：無法截圖」這種說別件事的句子也不算。聲明是否合理由審查員判斷。
+  if printf '%s\n' "$sec" | grep -Eq -- "^[[:space:]]*${NO_OUTCOME}(。|，|；|：|、|（|！|[[:space:].,;:(!]|\$)"; then
+    [ "$n" -eq 0 ] || die "「成果驗收」一節寫了「${NO_OUTCOME}」，卻又附了成果證據。兩者互相矛盾，請二選一。"
+    return 0
+  fi
+  [ "$n" -gt 0 ] || die "「成果驗收」一節沒有附上成果證據。請用驗收腳本產生截圖或實際輸出，並連結進來。若真的沒有使用者看得到的變化，寫「${NO_OUTCOME}」並說明理由。"
+
+  es=$(evidence_stamp "$branch")
+  [ -f "$es" ] || die "成果證據不是透過關卡取得的。請執行 .claude/hooks/mr-gate.sh evidence，它會跑驗收腳本並記下證據對應的提交。"
+  { IFS= read -r sha; IFS= read -r tree; } < "$es"
+  [ "$(git rev-parse -q --verify "HEAD:${dir}" 2>/dev/null)" = "$tree" ] \
+    || die "證據資料夾的內容與關卡取得證據時不同：證據檔或驗收腳本被改過、增減過，或還沒提交。請重新執行 .claude/hooks/mr-gate.sh evidence。"
+  ex=(":(exclude)${MR_DOC_DIR}")
+  set -f
+  for p in $NEUTRAL_PATHS; do ex+=(":(exclude,glob)${p}"); done
+  set +f
+  changed=$(git diff --name-only "$sha" HEAD -- . "${ex[@]}" 2>/dev/null) \
+    || die "找不到取得成果證據時的提交。請重新執行 .claude/hooks/mr-gate.sh evidence。"
+  if [ -n "$changed" ]; then
+    say "$changed"
+    die "取得成果證據之後，上面這些檔案又改過，證據可能已經過時。請重新執行 .claude/hooks/mr-gate.sh evidence 並重新檢查證據。"
+  fi
+}
 
 mark() {
   enter_repo "$PWD" || die "這裡不是 git 版本庫"
@@ -161,12 +318,14 @@ mark() {
     say "$unfilled"
     die "MR 說明還有沒填的地方（上面列出的行）。沒有證據的項目不能留白，也不能寫成已驗證。"
   fi
-  for h in '## 4.' '## 5.' '## 6.' '## 7.' '## 8.'; do
-    grep -qF -- "$h" "$doc" || die "MR 說明缺少章節：${h}"
+  for h in 成果驗收 正確性驗證 這些檢查抓不到什麼 需要你親自看或驗證的 自審結果 風險與還原; do
+    has_section "$doc" "$h" || die "MR 說明缺少章節：${h}"
   done
   grep -Eq '風險等級：[[:space:]]*(低|中|高)' "$doc" || die "MR 說明沒有寫明風險等級（低／中／高）"
-  grep -Eq '共[[:space:]]*[0-9]+[[:space:]]*個發現|沒有發現' "$doc" \
-    || die "MR 說明第 7 節沒有寫自審結果。請寫「共 N 個發現：…」或「沒有發現」。"
+  section_of "$doc" "自審結果" | grep -Eq '共[[:space:]]*[0-9]+[[:space:]]*個發現|沒有發現' \
+    || die "MR 說明的「自審結果」一節沒有寫結果。請寫「共 N 個發現：…」或「沒有發現」。"
+  check_links "$doc"
+  check_outcome "$branch" "$doc"
 
   if [ -x "$BASELINE_CMD" ]; then
     "$BASELINE_CMD" || die "基線檢查沒有通過，不能蓋章。"
@@ -190,11 +349,17 @@ status() {
   else
     printf '蓋章狀態：尚未蓋章\n'
   fi
+  if [ -f "$(evidence_stamp "$branch")" ]; then
+    printf '成果證據：取得於提交 %s\n' "$(head -n 1 "$(evidence_stamp "$branch")" | cut -c1-7)"
+  else
+    printf '成果證據：尚未取得\n'
+  fi
 }
 
 case "${1:-}" in
-  hook)   hook ;;
-  mark)   mark ;;
-  status) status ;;
-  *)      say "用法：mr-gate.sh hook|mark|status"; exit 64 ;;
+  hook)     hook ;;
+  evidence) evidence ;;
+  mark)     mark ;;
+  status)   status ;;
+  *)        say "用法：mr-gate.sh hook|evidence|mark|status"; exit 64 ;;
 esac

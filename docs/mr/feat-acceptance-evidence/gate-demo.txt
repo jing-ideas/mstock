@@ -1,0 +1,47 @@
+## 一、證據檔是自己放進去的，沒有經過關卡：不能蓋章
+$ mr-gate.sh mark
+  MR 關卡：成果證據不是透過關卡取得的。請執行 .claude/hooks/mr-gate.sh evidence，它會跑驗收腳本並記下證據對應的提交。
+（拒絕）
+
+## 二、透過關卡執行驗收腳本，取得證據
+$ mr-gate.sh evidence
+  MR 關卡：執行驗收腳本 docs/mr/feat-demo/accept.sh
+  docs/mr/feat-demo/home.txt
+  MR 關卡：成果證據已取得，對應提交 b6f20c7。請逐一打開上面的檔案親眼檢查，再寫進 MR 說明。
+（通過）
+
+## 三、證據來自目前的程式：可以蓋章
+$ mr-gate.sh mark
+  MR 關卡：已為 feat/demo 的提交 b6f20c7 蓋章。之後若再有新提交，需要重新自審並蓋章。
+（通過）
+
+## 四、取得證據之後手改了證據檔的內容：不能蓋章
+$ mr-gate.sh mark
+  MR 關卡：證據資料夾的內容與關卡取得證據時不同：證據檔或驗收腳本被改過、增減過，或還沒提交。請重新執行 .claude/hooks/mr-gate.sh evidence。
+（拒絕）
+
+## 　　重新取得證據，蓋掉手改的內容
+$ mr-gate.sh evidence
+  MR 關卡：執行驗收腳本 docs/mr/feat-demo/accept.sh
+  docs/mr/feat-demo/home.txt
+  MR 關卡：成果證據已取得，對應提交 0411071。請逐一打開上面的檔案親眼檢查，再寫進 MR 說明。
+（通過）
+
+## 五、取得證據之後程式又改過：不能蓋章，要重新取得證據
+$ mr-gate.sh mark
+  app.txt
+  MR 關卡：取得成果證據之後，上面這些檔案又改過，證據可能已經過時。請重新執行 .claude/hooks/mr-gate.sh evidence 並重新檢查證據。
+（拒絕）
+
+## 　　重新取得證據
+$ mr-gate.sh evidence
+  MR 關卡：執行驗收腳本 docs/mr/feat-demo/accept.sh
+  docs/mr/feat-demo/home.txt
+  MR 關卡：成果證據已取得，對應提交 8603ac1。請逐一打開上面的檔案親眼檢查，再寫進 MR 說明。
+（通過）
+
+## 六、證據是新的，但成果驗收只寫「我看過了」，沒有連到證據：不能蓋章
+$ mr-gate.sh mark
+  MR 關卡：「成果驗收」一節沒有附上成果證據。請用驗收腳本產生截圖或實際輸出，並連結進來。若真的沒有使用者看得到的變化，寫「使用者看得到的變化：無」並說明理由。
+（拒絕）
+

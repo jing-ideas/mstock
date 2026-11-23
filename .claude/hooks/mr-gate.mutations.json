@@ -1,0 +1,366 @@
+{
+  "說明": "MR 關卡的反向檢查清單。關卡新增或修改規則時，同步在這裡加一項。",
+  "source": ".claude/hooks/mr-gate.sh",
+  "copy": [
+    ".claude/hooks/mr-gate.test.sh"
+  ],
+  "test": [
+    "bash",
+    ".claude/hooks/mr-gate.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 4,
+  "mutations": [
+    {
+      "name": "未填記號改回只認「（待填）」",
+      "replace": [
+        [
+          "PLACEHOLDER=\"（待填\"",
+          "PLACEHOLDER=\"（待填）\""
+        ]
+      ]
+    },
+    {
+      "name": "必要章節少檢查「風險與還原」",
+      "replace": [
+        [
+          "自審結果 風險與還原; do",
+          "自審結果; do"
+        ]
+      ]
+    },
+    {
+      "name": "必要章節少檢查「正確性驗證」",
+      "replace": [
+        [
+          "for h in 成果驗收 正確性驗證 ",
+          "for h in 成果驗收 "
+        ]
+      ]
+    },
+    {
+      "name": "自審結果不限定在自己的章節",
+      "replace": [
+        [
+          "section_of \"$doc\" \"自審結果\" | grep -Eq",
+          "cat \"$doc\" | grep -Eq"
+        ]
+      ]
+    },
+    {
+      "name": "章節標題不要求以名稱開頭",
+      "replace": [
+        [
+          "printf '^## ([0-9]+[.] )?%s' \"$1\"",
+          "printf '%s' \"$1\""
+        ]
+      ]
+    },
+    {
+      "name": "無成果的聲明不要求在行首",
+      "replace": [
+        [
+          "grep -Eq -- \"^[[:space:]]*${NO_OUTCOME}(",
+          "grep -Eq -- \"${NO_OUTCOME}("
+        ]
+      ]
+    },
+    {
+      "name": "無成果的聲明只比對開頭幾個字",
+      "replace": [
+        [
+          "(。|，|；|：|、|（|！|[[:space:].,;:(!]|\\$)\"; then",
+          "\"; then"
+        ]
+      ]
+    },
+    {
+      "name": "聲明無成果時不管有沒有附證據",
+      "replace": [
+        [
+          "    [ \"$n\" -eq 0 ] || die \"「成果驗收」一節寫了",
+          "    true || die \"「成果驗收」一節寫了"
+        ]
+      ]
+    },
+    {
+      "name": "不要求至少一項證據",
+      "replace": [
+        [
+          "  [ \"$n\" -gt 0 ] || die",
+          "  true || die"
+        ]
+      ]
+    },
+    {
+      "name": "連到驗收腳本也算證據",
+      "replace": [
+        [
+          "    \"$1/${ACCEPT_SCRIPT}\") return 1 ;;\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "跳出證據資料夾的連結也算證據",
+      "replace": [
+        [
+          "    *..*) return 1 ;;\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "連結可以指向資料夾",
+      "replace": [
+        [
+          "    { [ -f \"${base}/${target}\" ] && [ -s",
+          "    { [ -s"
+        ]
+      ]
+    },
+    {
+      "name": "帶標題的連結不檢查",
+      "replace": [
+        [
+          "grep -oE '\\]\\([^)]*\\)'",
+          "grep -oE '\\]\\([^)[:space:]]+\\)'"
+        ]
+      ]
+    },
+    {
+      "name": "被忽略的證據檔照樣記錄",
+      "replace": [
+        [
+          "  if [ -n \"$ignored\" ]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "隱藏檔不算殘留",
+      "replace": [
+        [
+          "ls-files --cached --others --exclude-standard -- \"$1\"; }",
+          "ls-files --cached --others --exclude-standard -- \"$1\" | grep -v \"/[.]\"; }"
+        ]
+      ]
+    },
+    {
+      "name": "子資料夾裡同名的腳本不算殘留",
+      "replace": [
+        [
+          "[ \"$f\" != \"$script\" ] && [ -e \"$f\" ]",
+          "[ \"${f##*/}\" != \"$ACCEPT_SCRIPT\" ] && [ -e \"$f\" ]"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查連結是否存在",
+      "replace": [
+        [
+          "  check_links \"$doc\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "不檢查證據是否經過關卡取得",
+      "replace": [
+        [
+          "[ -f \"$es\" ] || die \"成果證據不是透過關卡取得的",
+          "true || die \"成果證據不是透過關卡取得的"
+        ]
+      ]
+    },
+    {
+      "name": "不核對證據資料夾的內容",
+      "replace": [
+        [
+          "[ \"$(git rev-parse -q --verify \"HEAD:${dir}\" 2>/dev/null)\" = \"$tree\" ] \\\n    || die",
+          "true \\\n    || die"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查取得證據後程式是否改過",
+      "replace": [
+        [
+          "  if [ -n \"$changed\" ]; then\n    say \"$changed\"\n    die \"取得成果證據之後",
+          "  if false; then\n    say \"$changed\"\n    die \"取得成果證據之後"
+        ]
+      ]
+    },
+    {
+      "name": "專案列出的中立路徑不生效",
+      "replace": [
+        [
+          "for p in $NEUTRAL_PATHS; do ex+=(\":(exclude,glob)${p}\"); done",
+          "for p in; do ex+=(\":(exclude,glob)${p}\"); done"
+        ]
+      ]
+    },
+    {
+      "name": "中立路徑的星號可以跨目錄",
+      "replace": [
+        [
+          "\":(exclude,glob)${p}\"",
+          "\":(exclude)${p}\""
+        ]
+      ]
+    },
+    {
+      "name": "通用層預設把 docs/ 當成中立路徑",
+      "replace": [
+        [
+          "NEUTRAL_PATHS=\"\"  ",
+          "NEUTRAL_PATHS=\"docs/**\""
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上也能取得證據",
+      "replace": [
+        [
+          "[ \"$branch\" != \"$MAIN_BRANCH\" ] || die \"目前在 ${MAIN_BRANCH} 上。成果證據只用於功能分支。\"",
+          "true || die \"目前在 ${MAIN_BRANCH} 上。成果證據只用於功能分支。\""
+        ]
+      ]
+    },
+    {
+      "name": "取得證據前不檢查工作區",
+      "replace": [
+        [
+          "  [ -z \"$(dirty_outside_docs)\" ] || die \"程式還有未提交的變更",
+          "  true || die \"程式還有未提交的變更"
+        ]
+      ]
+    },
+    {
+      "name": "取得證據後不檢查腳本是否弄髒別處",
+      "replace": [
+        [
+          "  [ -z \"$(dirty_outside_docs)\" ] || give_up \"驗收腳本改動了",
+          "  true || give_up \"驗收腳本改動了"
+        ]
+      ]
+    },
+    {
+      "name": "驗收腳本失敗也記錄證據",
+      "replace": [
+        [
+          "  [ \"$rc\" -eq 0 ] || give_up",
+          "  true || give_up"
+        ]
+      ]
+    },
+    {
+      "name": "驗收腳本直接寫進證據資料夾",
+      "replace": [
+        [
+          "  bash \"$script\" \"$stage\" || rc=$?",
+          "  bash \"$script\" \"$PWD/$dir\" || rc=$?"
+        ]
+      ]
+    },
+    {
+      "name": "沒產生檔案也記錄證據",
+      "replace": [
+        [
+          "  [ -n \"$(find \"$stage\" -type f | head -n 1)\" ] || give_up",
+          "  true || give_up"
+        ]
+      ]
+    },
+    {
+      "name": "不擋與驗收腳本同名的產出",
+      "replace": [
+        [
+          "  [ ! -e \"${stage}/${ACCEPT_SCRIPT}\" ] || give_up",
+          "  true || give_up"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查殘留的舊證據檔",
+      "replace": [
+        [
+          "  if [ -n \"$leftover\" ]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "蓋章時完全不檢查成果證據",
+      "replace": [
+        [
+          "  check_outcome \"$branch\" \"$doc\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "連結的路徑不先整理成同一種寫法",
+      "replace": [
+        [
+          " -e ':again' -e 's|/\\./|/|' -e 'tagain' -e 's|//*|/|g'",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "聲明後面不接受括號",
+      "replace": [
+        [
+          "(。|，|；|：|、|（|！|[[:space:].,;:(!]|\\$)",
+          "(。|，|；|：|、|[[:space:].]|\\$)"
+        ]
+      ]
+    },
+    {
+      "name": "聲明與證據不限定在「成果驗收」一節",
+      "replace": [
+        [
+          "  sec=$(section_of \"$doc\" \"成果驗收\")\n",
+          "  sec=$(cat \"$doc\")\n"
+        ]
+      ]
+    },
+    {
+      "name": "連結可以指向空白的檔案",
+      "replace": [
+        [
+          "    { [ -f \"${base}/${target}\" ] && [ -s \"${base}/${target}\" ] \\\n",
+          "    { [ -f \"${base}/${target}\" ] \\\n"
+        ]
+      ]
+    },
+    {
+      "name": "連結可以指向沒進版本庫的檔案",
+      "replace": [
+        [
+          "      && git ls-files --error-unmatch -- \"${base}/${target}\" >/dev/null 2>&1; } \\\n",
+          "      ; } \\\n"
+        ]
+      ]
+    },
+    {
+      "name": "找不到取得證據時的提交也放行",
+      "replace": [
+        [
+          "    || die \"找不到取得成果證據時的提交。",
+          "    || true \"找不到取得成果證據時的提交。"
+        ]
+      ]
+    },
+    {
+      "name": "基線沒過也能蓋章",
+      "replace": [
+        [
+          "    \"$BASELINE_CMD\" || die \"基線檢查沒有通過，不能蓋章。\"",
+          "    \"$BASELINE_CMD\" || true"
+        ]
+      ]
+    }
+  ]
+}
