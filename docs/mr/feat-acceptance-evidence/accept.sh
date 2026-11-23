@@ -31,17 +31,22 @@ shot "$app?case=after"  "$out/demo-after.png"  --viewport-only --height 700 --ex
 shot "$app?case=after"  "$out/demo-full.png"   --expect-text 量比 --expect-text 頁尾標記
 
 # ---------------------------------------------------------------- 二、截圖工具的拒絕訊息
-# 每一段都必須真的被拒絕。如果竟然拍成功，這支腳本就失敗。
-must_refuse() {  # must_refuse <說明> <網址> <shot.py 的選項…>
-  local title=$1 url=$2; shift 2
+# 每一段都必須真的被拒絕，而且是為了這一段要示範的理由被拒絕。
+# 只看有沒有被拒絕的話，為了別的理由被擋下來也會算數，產出的證據就與標題不符。
+must_refuse() {  # must_refuse <說明> <拒絕訊息必須包含的文字> <網址> <shot.py 的選項…>
+  local title=$1 reason=$2 url=$3 said; shift 3
   printf '## %s\n$ shot.py "%s" 輸出.png %s\n' "$title" "$url" "$*"
-  if shot "$url" "$work/refused.png" "$@" 2>&1; then echo "意外：應該被拒絕，卻拍成功了" >&2; return 1; fi
+  if said=$(shot "$url" "$work/refused.png" "$@" 2>&1); then echo "意外：應該被拒絕，卻拍成功了" >&2; return 1; fi
+  printf '%s\n' "$said"
   [ ! -e "$work/refused.png" ] || { echo "意外：被拒絕之後還留著圖檔" >&2; return 1; }
+  printf '%s' "$said" | grep -qF -- "$reason" || { echo "意外：拒絕的訊息裡沒有「${reason}」" >&2; return 1; }
   printf '（結束碼不是 0，沒有產生圖檔）\n\n'
 }
 {
-  must_refuse "功能還沒做：頁面上沒有「量比」，卻要求截圖裡要看得到量比" "$app?case=before" --expect-text 量比
-  must_refuse "頁面壞掉：程式丟出了沒有處理的錯誤" "$app?case=broken" --expect-text 示範錯誤
+  must_refuse "功能還沒做：頁面上沒有「量比」，卻要求截圖裡要看得到量比" "畫面上看不到預期的文字：量比" \
+    "$app?case=before" --expect-text 量比
+  must_refuse "頁面壞掉：程式丟出了沒有處理的錯誤" "頁面上有未處理的錯誤：ValueError" \
+    "$app?case=broken" --expect-text 示範錯誤
 } | sed "s#$app#<示範頁面>#g" > "$out/shot-refusal.txt"
 
 # ---------------------------------------------------------------- 三、關卡的訊息
