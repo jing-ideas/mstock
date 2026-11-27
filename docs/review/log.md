@@ -40,22 +40,19 @@
 
 - 階段 1 建立專案骨架時：在 `verify.sh` 啟用 ruff 與 pytest，並把安裝與測試指令寫進 `CLAUDE.md`。
 - 階段 1：加入編輯後自動格式化的 hook。
-- 決定程式碼代管平台後：在 `.claude/mr.conf` 設定 `MR_HOST`，並把 `verify.sh` 接上平台的自動檢查。使用者已選定 GitHub 私有庫，等他登入後另開 MR。
+- 把 `verify.sh` 接上 GitHub 的自動檢查（GitHub Actions）。兩個前提：使用者要先執行一次 `gh auth refresh -h github.com -s workflow`，因為目前的登入權限不能推送自動檢查的設定檔；`verify.sh` 與機制的測試只在 macOS 上跑過，要先確認在 Linux 上跑得過。
 - 階段 1 第一個看板 MR：建立「用示範資料啟動看板並截圖」的積木（包住 `serve.sh` 與 `shot.py`，一律加 `--streamlit`，並同時加 `--fail-on-text NaN` 與 `--fail-on-text nan`，因為這個選項區分大小寫），以及從 `main` 取得改動前畫面的做法。看板要能用網址直接開到指定的頁面與個股。
 - 階段 1 建立專案骨架後：用專案釘住的版本重跑截圖工具的測試（`SHOT_TEST_UV_ARGS="--project ."`）。
 - 機制的測試（`verify.test.sh`、`shot.test.sh`、`mutate.test.sh`）與四份反向檢查清單不在基線檢查裡，蓋章時不會自動跑。目前靠 `VERIFY.md` 的配方與驗證審查員。若改到機制卻忘了跑的情況出現，就讓關卡在差異碰到機制路徑時強制執行。
 - 修改 `.claude/agents/` 之後，新的定義不是立刻生效：這次改完後第一次啟動的仍是舊版，約一小時後在同一個對話裡第二次啟動的才是新版。確切的時機不明。改過審查員的定義後，啟動時要它先回報自己有哪些工具，確認是新版。
-- 內建的 `security-review` 需要 `origin/HEAD`。接上 GitHub 後執行一次 `git remote set-head origin -a`。
-- 確認截圖在 GitHub 的 MR 頁面上能正常顯示。
+- 截圖在 GitHub 上能不能正常顯示，要由使用者登入後看一眼（私有庫，截圖工具沒有登入，看不到）。步驟寫在 `docs/mr/feat-github-remote.md` 的「需要你親自看或驗證的」。
 
 ### 成果驗收 MR 留下來還沒修的項目
 
 編號是 `docs/mr/feat-acceptance-evidence.md` 第 8 節的編號。使用者在 2026-11-24 決定現在合併，沒修的排進後面的 MR。每修掉一項，就從這裡刪掉。
 
-接上 GitHub 的 MR：
+接上 GitHub 的 MR 原本要一次處理下面全部，加上第 58、59 項。為了讓每個 MR 只做一件說得清楚的事，拆成兩個：第 58、59 項與接上 GitHub 已在 `docs/mr/feat-github-remote.md` 處理；其餘的放在下一個「機制待辦」的 MR：
 
-- 第 58 項（接上遠端之前必須修）：在功能分支上用 `git push origin HEAD:refs/heads/main` 推送到 `main`，關卡不會要求確認。補上「從別的分支推到 main」的測試情境，並把原有的三條攔截規則加進反向檢查清單。
-- 第 59 項：基線檢查的腳本不存在或沒有執行權限時，關卡略過而不是拒絕。
 - 第 48 項：`.gitignore` 會忽略任何一層叫 `data`、`reports`、`logs` 的資料夾。改成只忽略根目錄的這三個資料夾，另外用檔案類型忽略資料庫與執行紀錄（任何一層），基線檢查跟著調整。
 - 第 46、51、52 項：反向檢查工具的鎖。改用作業系統提供的檔案鎖，不再自己判斷「上一個還活著嗎」。修好之前，一次只跑一個反向檢查。
 - 第 50、56 項：拆開綁在一起的反向檢查項目；補上審查員找到的缺情境的規則。最先補反向檢查工具「同時跑好幾個」的模式。
