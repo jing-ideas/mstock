@@ -1,0 +1,57 @@
+情境：人在功能分支 feat/demo 上。下面每一條指令都交給關卡，問它可不可以執行。
+
+## 把東西推到遠端的 main：每一種寫法都應該要你確認
+$ git push origin main
+  修正前：要你確認。推送 main 到遠端需要你本人確認。
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin HEAD:main
+  修正前：要你確認。推送 main 到遠端需要你本人確認。
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin HEAD:refs/heads/main
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin refs/heads/main
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin "main"
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin main;echo 完成
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push --all origin
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+## 強制推送：每一種寫法都應該要你確認
+$ git push --force origin feat/demo
+  修正前：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  修正後：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+
+$ git push origin +feat/demo
+  修正前：放行
+  修正後：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+
+$ git push --mirror origin
+  修正前：放行
+  修正後：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+
+## 推送功能分支：應該照常放行，不多問
+$ git push -u origin feat/demo
+  修正前：放行
+  修正後：放行
+
+$ git push origin feat/main-page
+  修正前：放行
+  修正後：放行
+
+$ git push origin maintenance
+  修正前：放行
+  修正後：放行
+

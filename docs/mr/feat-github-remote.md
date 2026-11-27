@@ -20,9 +20,9 @@
 
 | # | 驗收標準：做完之後，在哪裡會看到什麼 | 證據 | 我實際看到的 |
 | --- | --- | --- | --- |
-| 1 | GitHub 上有私有庫 `Carl-LQ/mstock`，裡面有 `main`。沒有登入的人看不到 | [GitHub 上這個庫的實際狀態](feat-github-remote/github.txt) | （待填） |
-| 2 | 人在功能分支上時，各種把東西推到遠端 `main` 的寫法、各種強制推送的寫法，關卡都會先問你。推送功能分支照常放行 | [關卡對各種推送寫法的反應，修正前後對照](feat-github-remote/gate-push.txt) | （待填） |
-| 3 | 基線檢查不能執行時，關卡拒絕蓋章 | [蓋章時關卡的反應，修正前後對照](feat-github-remote/gate-baseline.txt) | （待填） |
+| 1 | GitHub 上有私有庫 `Carl-LQ/mstock`，裡面有 `main`。沒有登入的人看不到 | [GitHub 上這個庫的實際狀態](feat-github-remote/github.txt) | 四段查詢結果。用登入的帳號查：名稱 `Carl-LQ/mstock`、是否私有 `true`、預設分支 `main`。遠端有 `main` 分支。不帶登入資訊去查：HTTP 404，GitHub 回答找不到。專案設定檔裡是 `MR_HOST=github` |
+| 2 | 人在功能分支上時，各種把東西推到遠端 `main` 的寫法、各種強制推送的寫法，關卡都會先問你。推送功能分支照常放行 | [關卡對各種推送寫法的反應，修正前後對照](feat-github-remote/gate-push.txt) | 13 條指令，每條列出修正前與修正後的反應。推到遠端 `main` 的 7 種寫法：修正前有 5 種是「放行」（`HEAD:refs/heads/main`、`refs/heads/main`、包在引號裡、後面緊接分號、`--all`），修正後 7 種都是「要你確認。推送 main 到遠端需要你本人確認」。強制推送的 3 種寫法：修正前 `+feat/demo` 與 `--mirror` 是「放行」，修正後 3 種都是「要你確認。強制推送會改寫遠端歷史」。推送功能分支的 3 條（含名字裡有 main 的 `feat/main-page`、`maintenance`）：修正前後都是「放行」 |
+| 3 | 基線檢查不能執行時，關卡拒絕蓋章 | [蓋章時關卡的反應，修正前後對照](feat-github-remote/gate-baseline.txt) | 四個步驟，用一支故意失敗的基線檢查。一、腳本可以執行：修正前後都拒絕，訊息「基線檢查沒有通過」。二、拿掉執行權限：修正前蓋章成功，修正後拒絕，訊息「沒有執行權限」並說明怎麼修。三、刪掉腳本：修正前蓋章成功，修正後拒絕，訊息「找不到基線檢查」。四、設定檔明確寫沒有基線檢查：修正後可以蓋章 |
 
 這個 MR 沒有看板畫面的變化，所以證據是指令的實際輸出，沒有截圖。
 
@@ -69,13 +69,13 @@
 
 | # | 要證明的事 | 驗證方式 | 指令或測試 | 結果與證據 |
 | --- | --- | --- | --- | --- |
-| 1 | 關卡該擋的擋、該放的放 | 端到端：在暫存版本庫演練 123 個情境。新增的 16 個是：推送的寫法 13 個、基線檢查 3 個 | `bash .claude/hooks/mr-gate.test.sh` | （待填） |
-| 2 | 上面的情境有鑑別力 | 反向檢查：把規則逐一弄壞，共 63 處。其中 10 處是原有的攔截規則第一次列入，14 處是這次新增或修改的規則 | `python3 .claude/skills/mr/mutate.py .claude/hooks/mr-gate.mutations.json` | （待填） |
+| 1 | 關卡該擋的擋、該放的放 | 端到端：在暫存版本庫演練 123 個情境。新增的 16 個是：推送的寫法 13 個、基線檢查 3 個 | `bash .claude/hooks/mr-gate.test.sh` | `MR 關卡自我測試：123 項通過，0 項不符` |
+| 2 | 上面的情境有鑑別力 | 反向檢查：把規則逐一弄壞，共 63 處。其中 10 處是原有的攔截規則第一次列入，14 處是這次新增或修改的規則 | `python3 .claude/skills/mr/mutate.py .claude/hooks/mr-gate.mutations.json` | `反向檢查（.claude/hooks/mr-gate.sh）：63 處改壞，測試抓到 63 處` |
 | 3 | 修正在 macOS 內建的舊版 bash 上有效 | 測試就是用它跑的 | `bash --version` | `GNU bash, version 3.2.57(1)-release`，路徑 `/bin/bash` |
 | 4 | 推送 `main` 時關卡真的會問你 | 實際發生一次，無法重跑 | `git push -u origin main` | 第一次推送時跳出「推送 main 到遠端需要你本人確認」，你按了同意之後才推上去 |
 | 5 | 推上 GitHub 的歷史裡沒有舊的作者資訊，也沒有這台電腦的使用者名稱 | 推送之前掃過所有提交 | `git log --all --format='%ae%n%ce' \| sort -u`；以及在所有提交的內容裡搜尋舊名字、舊信箱與使用者名稱 | 作者與提交者信箱只有一個，是 GitHub 的不公開信箱。內容裡搜尋不到任何一項 |
 
-基線檢查：（待填）
+基線檢查：`bash scripts/verify.sh` 的結果是「基線檢查：全部通過」。有兩項略過，因為還沒有 `src/` 與 `pyproject.toml`。
 
 ## 6. 這些檢查抓不到什麼
 
