@@ -9,7 +9,9 @@
 # 三條規則：
 #   1. 不在主分支上直接提交（第一次提交與合併提交除外）。
 #   2. 分支沒有蓋章，或蓋章之後又有新提交，就不能提 MR，也不能合併進主分支。
-#   3. 合併進主分支、推送主分支、強制推送，一律交給使用者本人確認。
+#   3. 合併進主分支，交給使用者本人確認。
+#      推送只放行一種標準寫法：git push [-u] <遠端> <已存在的本機功能分支>。
+#      其餘的推送（主分支、強制推送、認不得的寫法）一律交給使用者本人確認。
 #
 # 成果證據：每個 MR 要從使用者看得到的地方（畫面、指令輸出、報告）拿出證據。
 # 證據由 MR 自己的驗收腳本產生，放在 <MR_DOC_DIR>/<分支名>/ 底下。
@@ -23,7 +25,7 @@ set -u
 
 MAIN_BRANCH="main"                 # 受保護的主分支
 MR_DOC_DIR="docs/mr"               # MR 說明：<MR_DOC_DIR>/<分支名，斜線換成連字號>.md；成果證據在同名資料夾
-BASELINE_CMD="scripts/verify.sh"   # 一鍵基線檢查
+BASELINE_CMD="scripts/verify.sh"   # 一鍵基線檢查。找不到或不能執行時拒絕蓋章；沒有基線檢查的專案明確設成空字串
 PLACEHOLDER="（待填"                # 樣板中代表「還沒填」的記號。不含右括號，「（待填）」與「（待填：…）」都算
 ACCEPT_SCRIPT="accept.sh"          # 驗收腳本的檔名，放在成果證據資料夾裡
 NO_OUTCOME="使用者看得到的變化：無"   # 沒有任何看得見的成果時，在「成果驗收」一節寫這句並說明理由
@@ -118,6 +120,25 @@ ask() {
 CMD=""
 has() { printf '%s\n' "$CMD" | grep -Eq -- "$1"; }
 
+# 標準寫法的推送：一個完整的指令，只有「git push [-u] <遠端> <分支>」，後面最多接 2>&1。
+#   - 前面是指令的開頭：整條指令的開頭，或接在 ; && || | ( 換行之後，而且這些符號沒有被反斜線跳脫、
+#     也不是 >| 這種重導向的一部分。git 前面不能有別的字：環境變數可以改掉 git 的設定。
+#   - git 與 push 之間什麼都沒有：-c、-C 這類全域選項可以改掉推送的目的地或換一個版本庫。
+#   - 各段之間只能是空格或定位字元。換行在 shell 裡是指令的分隔，不是空白。
+#   - 遠端只能是名字，不能是網址、路徑或選項。分支的第一個字不能是連字號：git 會把 -f 當成選項。
+#   - 分支後面緊接著指令的結尾：行尾，或 ; && || | )。其他東西（例如 &> 之後的 --force）一概不認。
+# 群組：1 前面的文字，2 指令開頭的符號，7 遠端，8 分支，10 指令結尾的符號。
+NL='
+'
+ROUTINE_PUSH='^(.*)(^|(^|[^\\>])(;|&&|[|]|[(]|'"$NL"'))[[:blank:]]*git[[:blank:]]+push[[:blank:]]+((-u|--set-upstream)[[:blank:]]+)?([A-Za-z0-9][A-Za-z0-9._-]*)[[:blank:]]+([A-Za-z0-9_][A-Za-z0-9._/-]*)([[:blank:]]+2>&1)?[[:blank:]]*($|[;)'"$NL"']|&&|[|])'
+# [^\\>] 代表「不是反斜線，也不是 >」。反斜線寫兩次，不論方括號裡的反斜線被當成一般字元還是跳脫字元，意思都一樣。
+
+# 標準寫法裡的分支必須是已存在的本機分支，而且不是主分支。用 for-each-ref 比對完整的名字：
+# 在不分大小寫的檔案系統上，show-ref 會把 MAIN、Feat/X 當成 main、feat/x。
+routine_branch() {  # routine_branch <分支>
+  [ "$1" != "$MAIN_BRANCH" ] && [ "$(git for-each-ref --format='%(refname)' "refs/heads/$1")" = "refs/heads/$1" ]
+}
+
 hook() {
   local input cwd=""
   input=$(cat)
@@ -186,19 +207,55 @@ hook() {
     ask "這個操作會直接改動 ${MAIN_BRANCH} 的歷史，需要你本人確認。"
   fi
 
-  # 規則 3：在代管平台上合併、強制推送、推送主分支。
+  # 規則 3：在代管平台上合併。
   if has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge"; then
     ask "在代管平台上合併 MR 需要你本人確認。"
   fi
-  if has "${G}push([[:space:]]|$)"; then
-    if has "${G}push.*[[:space:]](--force|--force-with-lease|-f)([[:space:]=]|$)"; then
-      ask "強制推送會改寫遠端歷史，需要你本人確認。"
-    fi
-    if [ "$effective" = "$MAIN_BRANCH" ] || has "${G}push.*[[:space:]:]${MAIN_BRANCH}([[:space:]]|$)"; then
-      ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
-    fi
+  # 推送：只放行一種標準寫法，其餘一律要使用者確認。
+  # 要判斷一次推送會不會動到遠端的主分支、會不會改寫遠端的歷史，得知道 git 怎麼解讀參數，
+  # 而寫法列舉不完。所以反過來做：只認得「git push [-u] <遠端> <已存在的本機功能分支>」，
+  # 認不得的就問。
+  #
+  # 檢查的是整條指令，不是其中一段：先找出完整的標準寫法（見 ROUTINE_PUSH），逐一確認分支，
+  # 再把它從指令裡拿掉。拿掉之後，剩下的文字裡只要還看得到推送，就要確認。
+  # 夾在別處的選項、前面的環境變數、後面多出的參數，都會留在剩下的文字裡被看到。
+  #
+  # P：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
+  # git 前面是什麼都可以（環境變數、then、time、引號），git 與 push 之間可以有全域選項。
+  # 全域選項後面可以接一個值（-C 目錄、--git-dir .git、-c "名稱=有 空格 的值"），
+  # 不必知道是哪幾個選項要接值：git 的全域選項最多接一個值。
+  # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送；
+  # git --no-pager log --grep push 這種寫法也會，因為 log 會被當成 --no-pager 的值。
+  local P="(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]*([[:space:]]+(\"[^\"]*\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?"
+  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「push」是同一個指令。
+  local rest=${CMD//"\\$NL"/} m pre lead remote name term upstream bad=""
+  while [[ $rest =~ $ROUTINE_PUSH ]]; do
+    m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}; lead=${BASH_REMATCH[2]}
+    remote=${BASH_REMATCH[7]}; name=${BASH_REMATCH[8]}; term=${BASH_REMATCH[10]}
+    routine_branch "$name" || { bad=${m#"$pre"}; break; }
+    # 分支後面沒寫冒號時，git 推到哪個分支由設定決定。git 的 builtin/push.c 只有兩條路會換掉目的地：
+    # remote.<遠端>.push；以及 push.default 是 upstream（舊名 tracking）而且分支設了別的上游。
+    # 兩者都可能讓 git push <遠端> <分支> 落在主分支。
+    # git 實際上還要求 branch.<分支>.remote 有設（任何遠端都算）。這裡不看這一項，寧可多問。
+    [ -z "$(git config --get-all "remote.${remote}.push")" ] \
+      || ask "遠端 ${remote} 設定了 remote.${remote}.push，這次推送可能落在別的分支（包括 ${MAIN_BRANCH}），需要你本人確認。"
+    case "$(git config --get push.default)" in
+      upstream|tracking)
+        upstream=$(git config --get-all "branch.${name}.merge")
+        [ -z "$upstream" ] || [ "$upstream" = "refs/heads/${name}" ] \
+          || ask "push.default 是 upstream，而且分支 ${name} 的上游是 ${upstream}，這次推送可能落在那裡，需要你本人確認。" ;;
+    esac
+    # 在比對到的位置原地換掉，前後的文字原封不動。不能用「換掉第一個長得一樣的字串」：
+    # 同樣的字可能更早出現在另一個指令裡，換錯地方會把那個指令後面的參數藏起來。
+    rest="${pre}${lead} :${term}${rest#"$m"}"
+  done
+  [ -n "$bad" ] || bad=$(printf '%s\n' "$rest" | grep -oE -- "$P" | head -n 1)
+  [ -n "$bad" ] || exit 0
+  if [ "$effective" = "$MAIN_BRANCH" ] \
+     || printf '%s\n' "$bad" | grep -Eq -- "[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\$)"; then
+    ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
   fi
-  exit 0
+  ask "這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 ${MAIN_BRANCH}，或改寫遠端的歷史，需要你本人確認。"
 }
 
 # ------------------------------------------------------------ evidence 模式
@@ -327,7 +384,10 @@ mark() {
   check_links "$doc"
   check_outcome "$branch" "$doc"
 
-  if [ -x "$BASELINE_CMD" ]; then
+  # 基線檢查找不到或不能執行時要拒絕，不能當成「沒有基線檢查」而略過。
+  if [ -n "$BASELINE_CMD" ]; then
+    [ -f "$BASELINE_CMD" ] || die "找不到基線檢查 ${BASELINE_CMD}，不能蓋章。這個專案如果真的沒有基線檢查，請在 .claude/mr.conf 寫 BASELINE_CMD=\"\"。"
+    [ -x "$BASELINE_CMD" ] || die "基線檢查 ${BASELINE_CMD} 沒有執行權限，不能蓋章。請執行 chmod +x ${BASELINE_CMD} 並提交。"
     "$BASELINE_CMD" || die "基線檢查沒有通過，不能蓋章。"
   fi
 

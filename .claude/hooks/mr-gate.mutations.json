@@ -5,6 +5,8 @@
     ".claude/hooks/mr-gate.test.sh"
   ],
   "test": [
+    "env",
+    "MR_GATE_TEST_FAIL_FAST=1",
     "bash",
     ".claude/hooks/mr-gate.test.sh"
   ],
@@ -359,6 +361,519 @@
         [
           "    \"$BASELINE_CMD\" || die \"基線檢查沒有通過，不能蓋章。\"",
           "    \"$BASELINE_CMD\" || true"
+        ]
+      ]
+    },
+    {
+      "name": "同一行先切回主分支再操作，不算在主分支上",
+      "replace": [
+        [
+          "  elif has \"${G}(checkout|switch)[[:space:]]+${MAIN_BRANCH}([[:space:];&|]|$)\"; then",
+          "  elif false; then"
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上直接提交不擋",
+      "replace": [
+        [
+          "    deny \"不要直接在 ${MAIN_BRANCH} 上提交。",
+          "    : \"不要直接在 ${MAIN_BRANCH} 上提交。"
+        ]
+      ]
+    },
+    {
+      "name": "合併進行中、完成合併的那次提交也擋",
+      "replace": [
+        [
+          "     && [ ! -f \"$(git rev-parse --git-dir)/MERGE_HEAD\" ]; then",
+          "     ; then"
+        ]
+      ]
+    },
+    {
+      "name": "未蓋章也能提 MR",
+      "replace": [
+        [
+          "stamp_ok \"$current\" || deny \"分支 ${current} 尚未完成自審",
+          "true || deny \"分支 ${current} 尚未完成自審"
+        ]
+      ]
+    },
+    {
+      "name": "未蓋章的分支也能合併進主分支",
+      "replace": [
+        [
+          "[ -z \"$missing\" ] || deny \"分支${missing} 尚未完成自審",
+          "true || deny \"分支${missing} 尚未完成自審"
+        ]
+      ]
+    },
+    {
+      "name": "章過期了也算數",
+      "replace": [
+        [
+          "  [ \"$tip\" = \"$stamp\" ]\n",
+          "  true\n"
+        ]
+      ]
+    },
+    {
+      "name": "合併進主分支不用使用者確認",
+      "replace": [
+        [
+          "    ask \"合併到 ${MAIN_BRANCH} 需要你本人確認。",
+          "    : \"合併到 ${MAIN_BRANCH} 需要你本人確認。"
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上 cherry-pick、revert 這類操作不用確認",
+      "replace": [
+        [
+          "    ask \"這個操作會直接改動 ${MAIN_BRANCH} 的歷史，需要你本人確認。\"",
+          "    :"
+        ]
+      ]
+    },
+    {
+      "name": "在代管平台上合併不用確認",
+      "replace": [
+        [
+          "  if has \"${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge\"; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "找不到基線檢查時不拒絕",
+      "replace": [
+        [
+          "    [ -f \"$BASELINE_CMD\" ] || die \"找不到基線檢查",
+          "    true || die \"找不到基線檢查"
+        ]
+      ]
+    },
+    {
+      "name": "基線檢查沒有執行權限時不拒絕",
+      "replace": [
+        [
+          "    [ -x \"$BASELINE_CMD\" ] || die \"基線檢查 ${BASELINE_CMD} 沒有執行權限",
+          "    true || die \"基線檢查 ${BASELINE_CMD} 沒有執行權限"
+        ]
+      ]
+    },
+    {
+      "name": "基線檢查不能執行時整段略過（改回原本的寫法）",
+      "replace": [
+        [
+          "  if [ -n \"$BASELINE_CMD\" ]; then",
+          "  if [ -x \"$BASELINE_CMD\" ]; then"
+        ]
+      ]
+    },
+    {
+      "name": "專案明確表示沒有基線檢查時也拒絕",
+      "replace": [
+        [
+          "  if [ -n \"$BASELINE_CMD\" ]; then",
+          "  if true; then"
+        ]
+      ]
+    },
+    {
+      "name": "git 前面帶著環境變數、then、time 時認不出是推送",
+      "replace": [
+        [
+          "local P=\"(^|[^[:alnum:]_.-])git(",
+          "local P=\"${S}git("
+        ]
+      ]
+    },
+    {
+      "name": "git 與 push 之間有全域選項時認不出是推送",
+      "replace": [
+        [
+          "git([[:space:]]+-[^[:space:]]*([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          "git[[:space:]]+push([[:space:]][^;&|)]*)?\""
+        ]
+      ]
+    },
+    {
+      "name": "git 與 push 之間夾著任何字都當成推送（git stash push 也算）",
+      "replace": [
+        [
+          "([[:space:]]+-[^[:space:]]*([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          "([[:space:]]+[^[:space:];&|]+)*[[:space:]]+push([[:space:]][^;&|)]*)?\""
+        ]
+      ]
+    },
+    {
+      "name": "標準寫法的結尾不限定（分支後面接什麼都算）",
+      "replace": [
+        [
+          "($|[;)'\"$NL\"']|&&|[|])'",
+          "(.|$|[;)'\"$NL\"']|&&|[|])'"
+        ]
+      ]
+    },
+    {
+      "name": "標準寫法的結尾可以是單獨一個 &（例如 &> 重導向）",
+      "replace": [
+        [
+          "]|&&|[|])'",
+          "]|&|[|])'"
+        ]
+      ]
+    },
+    {
+      "name": "遠端與分支之間可以換行",
+      "replace": [
+        [
+          "([A-Za-z0-9][A-Za-z0-9._-]*)[[:blank:]]+(",
+          "([A-Za-z0-9][A-Za-z0-9._-]*)[[:space:]]+("
+        ]
+      ]
+    },
+    {
+      "name": "git 與 push 之間可以夾著全域選項",
+      "replace": [
+        [
+          "git[[:blank:]]+push[[:blank:]]+((-u",
+          "git[^;&|]*push[[:blank:]]+((-u"
+        ]
+      ]
+    },
+    {
+      "name": "git 前面可以有別的字（例如環境變數）",
+      "replace": [
+        [
+          "))[[:blank:]]*git[[:blank:]]+push",
+          "))[^;&|]*git[[:blank:]]+push"
+        ]
+      ]
+    },
+    {
+      "name": "指令開頭的符號被反斜線跳脫也算",
+      "replace": [
+        [
+          "(^|[^\\\\>])",
+          "(^|[^>])"
+        ]
+      ]
+    },
+    {
+      "name": "指令開頭的 | 是 >| 重導向的一部分也算",
+      "replace": [
+        [
+          "(^|[^\\\\>])",
+          "(^|[^\\\\])"
+        ]
+      ]
+    },
+    {
+      "name": "整條指令開頭的 ( 不算指令的開頭",
+      "replace": [
+        [
+          "(^|(^|[^\\\\>])(",
+          "(^|([^\\\\>])("
+        ]
+      ]
+    },
+    {
+      "name": "&& 後面不算指令的開頭",
+      "replace": [
+        [
+          "(;|&&|[|]|[(]|",
+          "(;|[|]|[(]|"
+        ]
+      ]
+    },
+    {
+      "name": "分號後面不算指令的開頭",
+      "replace": [
+        [
+          "(;|&&|[|]|[(]|",
+          "(&&|[|]|[(]|"
+        ]
+      ]
+    },
+    {
+      "name": "換行後面不算指令的開頭",
+      "replace": [
+        [
+          "|[(]|'\"$NL\"'))",
+          "|[(]))"
+        ]
+      ]
+    },
+    {
+      "name": "( 後面不算指令的開頭",
+      "replace": [
+        [
+          "|[(]|'\"$NL\"'))",
+          "|'\"$NL\"'))"
+        ]
+      ]
+    },
+    {
+      "name": "換行不算指令的結尾",
+      "replace": [
+        [
+          "[;)'\"$NL\"']|&&",
+          "[;)]|&&"
+        ]
+      ]
+    },
+    {
+      "name": ") 不算指令的結尾",
+      "replace": [
+        [
+          "[;)'\"$NL\"']|&&",
+          "[;'\"$NL\"']|&&"
+        ]
+      ]
+    },
+    {
+      "name": "帶 -u 的推送不算標準寫法",
+      "replace": [
+        [
+          "(-u|--set-upstream)",
+          "(--set-upstream)"
+        ]
+      ]
+    },
+    {
+      "name": "帶 --set-upstream 的推送不算標準寫法",
+      "replace": [
+        [
+          "(-u|--set-upstream)",
+          "(-u)"
+        ]
+      ]
+    },
+    {
+      "name": "分支後面接 2>&1 不算標準寫法",
+      "replace": [
+        [
+          "([[:blank:]]+2>&1)?",
+          "([[:blank:]]+2>&9)?"
+        ]
+      ]
+    },
+    {
+      "name": "選項佔了遠端的位置也算標準寫法",
+      "replace": [
+        [
+          "([A-Za-z0-9][A-Za-z0-9._-]*)",
+          "([A-Za-z0-9._-]+)"
+        ]
+      ]
+    },
+    {
+      "name": "遠端的位置寫成網址或路徑也算標準寫法",
+      "replace": [
+        [
+          "([A-Za-z0-9][A-Za-z0-9._-]*)",
+          "([^-[:blank:]][^[:blank:]]*)"
+        ]
+      ]
+    },
+    {
+      "name": "分支的位置帶著加號或引號也算標準寫法",
+      "replace": [
+        [
+          "([A-Za-z0-9_][A-Za-z0-9._/-]*)",
+          "([^[:blank:]]+)"
+        ]
+      ]
+    },
+    {
+      "name": "分支可以以連字號開頭",
+      "replace": [
+        [
+          "([A-Za-z0-9_][A-Za-z0-9._/-]*)",
+          "([A-Za-z0-9._/-]+)"
+        ]
+      ]
+    },
+    {
+      "name": "推送主分支也算標準寫法",
+      "replace": [
+        [
+          "  [ \"$1\" != \"$MAIN_BRANCH\" ] && [ \"$(git for-each-ref",
+          "  [ \"$(git for-each-ref"
+        ]
+      ]
+    },
+    {
+      "name": "不存在的分支也算標準寫法",
+      "replace": [
+        [
+          "[ \"$(git for-each-ref --format='%(refname)' \"refs/heads/$1\")\" = \"refs/heads/$1\" ]",
+          "true"
+        ]
+      ]
+    },
+    {
+      "name": "分支只比對前半段（有任何分支以這個名字開頭就算存在）",
+      "replace": [
+        [
+          "\")\" = \"refs/heads/$1\" ]",
+          "\")\" != \"\" ]"
+        ]
+      ]
+    },
+    {
+      "name": "分支是否存在改回用 show-ref 判斷（不分大小寫）",
+      "replace": [
+        [
+          "[ \"$(git for-each-ref --format='%(refname)' \"refs/heads/$1\")\" = \"refs/heads/$1\" ]",
+          "git show-ref --verify -q \"refs/heads/$1\""
+        ]
+      ]
+    },
+    {
+      "name": "跳脫的換行沒有先接起來",
+      "replace": [
+        [
+          "local rest=${CMD//\"\\\\$NL\"/}",
+          "local rest=$CMD"
+        ]
+      ]
+    },
+    {
+      "name": "沒通過分支檢查的推送照樣拿掉",
+      "replace": [
+        [
+          "routine_branch \"$name\" || { bad=${m#\"$pre\"}; break; }",
+          "routine_branch \"$name\" || true"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查遠端的 remote.<遠端>.push 設定",
+      "replace": [
+        [
+          "[ -z \"$(git config --get-all \"remote.${remote}.push\")\" ]",
+          "true"
+        ]
+      ]
+    },
+    {
+      "name": "比對到的推送用第一個長得一樣的字串換掉，不是原地換掉",
+      "replace": [
+        [
+          "rest=\"${pre}${lead} :${term}${rest#\"$m\"}\"",
+          "bad2=${m#\"$pre\"}; rest=${rest/\"$bad2\"/\"$lead :$term\"}"
+        ]
+      ]
+    },
+    {
+      "name": "一行裡只拿掉一個標準寫法",
+      "replace": [
+        [
+          "${rest#\"$m\"}\"\n  done",
+          "${rest#\"$m\"}\"; break\n  done"
+        ]
+      ]
+    },
+    {
+      "name": "拿掉標準寫法之後不再檢查剩下的文字",
+      "replace": [
+        [
+          "[ -n \"$bad\" ] || bad=$(printf '%s\\n' \"$rest\" | grep -oE -- \"$P\" | head -n 1)",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "非標準寫法的推送不用確認",
+      "replace": [
+        [
+          "  ask \"這條推送指令不是標準寫法",
+          "  : \"這條推送指令不是標準寫法"
+        ]
+      ]
+    },
+    {
+      "name": "點名主分支推送時，沒有說明是在推送主分支",
+      "replace": [
+        [
+          " \\\n     || printf '%s\\n' \"$bad\" | grep -Eq -- \"[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\\$)\"; then",
+          "; then"
+        ]
+      ]
+    },
+    {
+      "name": "人在主分支上推送時，沒有說明是在推送主分支",
+      "replace": [
+        [
+          "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] \\\n     || printf",
+          "  if false \\\n     || printf"
+        ]
+      ]
+    },
+    {
+      "name": "全域選項後面隔著空格接的值不算（git --git-dir .git push 認不出是推送）",
+      "replace": [
+        [
+          "([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          ")*[[:space:]]+push([[:space:]][^;&|)]*)?\""
+        ]
+      ]
+    },
+    {
+      "name": "全域選項的值不認引號（-c \"有 空格\" 後面的推送認不出來）",
+      "replace": [
+        [
+          "(\\\"[^\\\"]*\\\"|'[^']*'|",
+          "("
+        ]
+      ]
+    },
+    {
+      "name": "push.default 是 upstream 時不檢查分支的上游",
+      "replace": [
+        [
+          "      upstream|tracking)",
+          "      no-such-mode)"
+        ]
+      ]
+    },
+    {
+      "name": "push.default 只認 upstream，不認舊名 tracking",
+      "replace": [
+        [
+          "      upstream|tracking)",
+          "      upstream)"
+        ]
+      ]
+    },
+    {
+      "name": "分支的上游就是同名的分支也要確認",
+      "replace": [
+        [
+          "[ \"$upstream\" = \"refs/heads/${name}\" ]",
+          "false"
+        ]
+      ]
+    },
+    {
+      "name": "remote.<遠端>.push 寫死只查 origin",
+      "replace": [
+        [
+          "git config --get-all \"remote.${remote}.push\"",
+          "git config --get-all \"remote.origin.push\""
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上 pull 不用確認",
+      "replace": [
+        [
+          "(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)",
+          "(cherry-pick|revert|rebase|am|reset[[:space:]]+--hard)"
         ]
       ]
     }

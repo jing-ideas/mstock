@@ -1,0 +1,25 @@
+情境：遠端是暫存資料夾裡的空版本庫（不連網路），已經有 main。人在功能分支 feat/x 上。
+下面這條推送，除了 git 與 push 之間多一個 -c 設定，其餘和標準寫法一模一樣。
+
+遠端的 main 原本是：1c1a222 main 原本的提交
+
+$ git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push origin feat/x
+  To ../remote.git
+     1c1a222..0e924b5  feat/x -> main
+
+遠端的 main 現在是：0e924b5 功能分支上還沒審查的提交
+
+結論：功能分支被推到了遠端的 main。所以關卡只放行 git 前面、git 與 push 之間什麼都沒有的寫法。
+
+## 設定寫在版本庫的設定檔裡，指令本身就是標準寫法
+先把遠端的 main 改回：1c1a222 main 原本的提交
+設定檔裡：push.default = upstream；feat/x 的上游 = origin 的 refs/heads/main
+
+$ git push origin feat/x
+  To ../remote.git
+     1c1a222..0e924b5  feat/x -> main
+
+遠端的 main 現在是：0e924b5 功能分支上還沒審查的提交
+
+結論：指令一字不差是標準寫法，功能分支照樣落在遠端的 main。所以關卡放行標準寫法之前，
+還要看 remote.<遠端>.push 與 push.default、分支的上游這兩組設定。

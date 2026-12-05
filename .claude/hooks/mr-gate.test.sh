@@ -17,6 +17,13 @@ git config commit.gpgsign false
 
 pass=0; failed=0
 
+# 記下一項不符。反向檢查只需要知道「有沒有任何一項不符」，所以它執行這份測試時會設定
+# MR_GATE_TEST_FAIL_FAST=1，第一項不符就結束，不必把剩下的情境跑完。
+mismatch() {  # mismatch <情境說明> <哪裡不符>
+  failed=$((failed + 1)); printf '  不符  %s：%s\n' "$1" "$2"
+  [ "${MR_GATE_TEST_FAIL_FAST:-0}" != 1 ] || exit 1
+}
+
 # 把一條指令包成 hook 會收到的 JSON，回傳 allow / deny / ask。關卡說的話留在 $tmp/said。
 decide() {
   local out code
@@ -39,7 +46,7 @@ expect() {  # expect <預期> <情境說明> <指令> [理由]
   elif [ "$1" != allow ] && ! grep -qF -- "$4" "$tmp/said"; then why="結果是 $1，但理由不是「${4}」"
   fi
   if [ -z "$why" ]; then pass=$((pass + 1))
-  else failed=$((failed + 1)); printf '  不符  %s：%s\n' "$2" "$why"; fi
+  else mismatch "$2" "$why"; fi
 }
 
 # 被拒絕的情境一律要指定「理由」：關卡印出的訊息必須包含這段文字。
@@ -54,14 +61,14 @@ expect_mode() {  # expect_mode <mark|evidence> <ok|fail> <情境說明> [理由]
   elif ! printf '%s' "$msg" | grep -qF -- "$4"; then why="被拒絕了，但理由不是「${4}」"
   fi
   if [ -z "$why" ]; then pass=$((pass + 1))
-  else failed=$((failed + 1)); printf '  不符  %s：%s\n' "$3" "$why"; fi
+  else mismatch "$3" "$why"; fi
 }
 expect_mark()     { expect_mode mark "$@"; }
 expect_evidence() { expect_mode evidence "$@"; }
 
 expect_same() {  # expect_same <情境說明> <實際> <預期>
   if [ "$2" = "$3" ]; then pass=$((pass + 1))
-  else failed=$((failed + 1)); printf '  不符  %s：實際是「%s」\n' "$1" "$2"; fi
+  else mismatch "$1" "實際是「${2}」"; fi
 }
 
 # 有些步驟重新取得的證據與原本相同，沒有東西可提交。那不是錯誤，所以不顯示 git 的提示。
@@ -145,7 +152,9 @@ write_accept() {  # write_accept <ok|fail|nothing|outside|selfname|ignored|withe
 
 # --- 主分支上的提交
 expect allow "版本庫還沒有任何提交時，可以在 main 做第一次提交" 'git commit -m "init"'
-echo a > a.txt; echo 'reports/' > .gitignore; commit init
+echo a > a.txt; echo 'reports/' > .gitignore
+mkdir -p scripts; printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; chmod +x scripts/verify.sh
+commit init
 expect deny  "已有提交後，不能直接在 main 提交"                'git commit -m "x"' "不要直接在 main 上提交"
 expect deny  "加上 -C 選項也一樣擋"                            'git -C . commit -m "x"' "不要直接在 main 上提交"
 expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"' "不要直接在 main 上提交"
@@ -153,6 +162,7 @@ expect deny  "用完整路徑呼叫 git 也擋"                         '/usr/bi
 expect ask   "在 main 上 cherry-pick 要使用者確認"             'git cherry-pick abc1234' "會直接改動 main 的歷史"
 expect ask   "在 main 上 revert 要使用者確認"                  'git revert HEAD' "會直接改動 main 的歷史"
 expect ask   "在 main 上 reset --hard 要使用者確認"            'git reset --hard feat/x' "會直接改動 main 的歷史"
+expect ask   "在 main 上 pull 要使用者確認（合併後讓本機跟上）" 'git pull --ff-only origin main' "會直接改動 main 的歷史"
 expect allow "放棄 cherry-pick 不受限制"                       'git cherry-pick --abort'
 expect allow "同一行先開新分支再提交，放行"                    'git switch -c feat/y && git commit -m "x"'
 expect allow "無關的指令放行"                                  'ls -la'
@@ -164,6 +174,113 @@ git switch -q -c feat/x
 expect allow "在功能分支上提交，放行"                          'git commit -m "x"'
 expect deny  "同一行先切回 main 再提交，擋下"                  'git switch main && git commit -m "x"' "不要直接在 main 上提交"
 echo b > b.txt; commit work
+
+# --- 推送：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，其餘都要使用者確認。
+# 下面「要確認」的情境是抽樣，不是清單：規則不靠列舉危險的寫法，認不得的一律問。
+# 另外建幾個名字特別的本機分支，讓「分支存在」這個條件不會碰巧替別的條件擋下來：
+# 與遠端同名的 origin，以及名字本身就以加號開頭的 +feat/x（git 建得出來）。
+git branch feat/main-page; git branch origin; git branch '+feat/x'
+odd="不是標準寫法"; tomain="推送 main 到遠端需要你本人確認"
+expect allow "推送功能分支，放行"                              'git push -u origin feat/x'
+expect allow "不帶 -u 也放行"                                  'git push origin feat/x'
+expect allow "選項寫成 --set-upstream 也放行"                  'git push --set-upstream origin feat/x'
+expect allow "後面接輸出重導向與其他指令，放行"                'git push -u origin feat/x 2>&1 | tail -3'
+expect allow "提交之後接著推送功能分支，放行"                  'git add -A && git commit -m "x" && git push -u origin feat/x'
+expect allow "名字裡含有 main 的功能分支，放行"                'git push origin feat/main-page'
+expect ask   "從功能分支推送 main 要使用者確認"                'git push origin main' "$tomain"
+expect ask   "主分支名稱後面緊接著分號"                        'git push origin main;echo 完成' "$tomain"
+expect ask   "一行裡第二次推送的是 main，也要確認"             'git push -u origin feat/x && git push origin main' "$tomain"
+expect ask   "把目前的提交推到遠端的 main"                     'git push origin HEAD:main' "$odd"
+expect ask   "用完整的參照名稱推到遠端的 main"                 'git push origin HEAD:refs/heads/main' "$odd"
+expect ask   "單獨寫完整的參照名稱"                            'git push origin refs/heads/main' "$odd"
+expect ask   "省略前半段的參照名稱"                            'git push origin heads/main' "$odd"
+expect ask   "主分支名稱包在引號裡"                            'git push origin "main"' "$odd"
+expect ask   "一次推送所有分支"                                'git push --all origin' "$odd"
+expect ask   "一次推送所有分支，後面緊接著分號"                'git push origin --branches;echo 完成' "$odd"
+expect ask   "強制推送"                                        'git push --force origin feat/x' "$odd"
+expect ask   "強制推送的短選項"                                'git push -f origin feat/x' "$odd"
+expect ask   "強制推送的短選項和別的選項黏在一起"              'git push -uf origin feat/x' "$odd"
+expect ask   "有條件的強制推送"                                'git push --force-with-lease origin feat/x' "$odd"
+expect ask   "參照前面加上加號的強制推送"                      'git push origin +feat/x' "$odd"
+expect ask   "加號和參照一起包在引號裡"                        'git push origin "+feat/x"' "$odd"
+expect ask   "包在括號裡的鏡像推送"                            '(git push --mirror)' "$odd"
+expect ask   "選項佔了遠端的位置，即使剛好有同名的本機分支"    'git push --force origin' "$odd"
+expect ask   "不帶任何參數的推送"                              'git push' "$odd"
+expect ask   "只寫遠端、不寫分支"                              'git push origin' "$odd"
+expect ask   "用 HEAD 代替分支名稱"                            'git push origin HEAD' "$odd"
+expect ask   "分支名稱放在變數裡"                              'git push origin "$b"' "$odd"
+expect ask   "不存在的分支"                                    'git push origin maintenance' "$odd"
+expect ask   "推到遠端的另一個名字"                            'git push origin feat/x:feat/y' "$odd"
+expect ask   "刪除遠端的分支"                                  'git push origin --delete feat/x' "$odd"
+expect ask   "一次推送兩個分支"                                'git push origin feat/x feat/main-page' "$odd"
+expect ask   "遠端寫成網址，不是遠端的名字"                    'git push https://example.com/x.git feat/x' "$odd"
+# 推送的偵測刻意放寬：git 前面帶著別的東西、中間夾著全域選項，都還是推送。
+expect ask   "前面帶環境變數的推送"                            'HTTPS_PROXY=http://proxy.example:8080 git push origin main' "$tomain"
+expect ask   "寫在 if 裡面的推送"                              'if true; then git push origin main; fi' "$tomain"
+expect ask   "前面加上 time 的推送"                            'time git push origin HEAD:main' "$odd"
+expect ask   "git 與 push 之間有全域選項"                      'git --no-pager push origin main' "$tomain"
+expect ask   "git 與 push 之間的全域選項後面隔著空格接值"      'git --git-dir .git push --force origin main' "$tomain"
+expect ask   "全域選項的值包在引號裡，中間有空格"              'git -c "user.name=示範 用" push origin main' "$tomain"
+expect ask   "包在引號裡交給另一個 shell 執行的推送"           "bash -c 'git push origin main'" "$odd"
+expect ask   "提交訊息裡提到 git push 會多問一次，寧可多問"    'git commit -m "說明 git push 的規則"' "$odd"
+expect allow "git stash push 不是推送，放行"                   'git stash push -m 暫存'
+expect allow "在紀錄裡搜尋 push 這個字不是推送，放行"          'git log --grep push'
+# 標準寫法必須是一個完整的指令。只檢查其中一段的話，夾在前後的東西會被漏看。
+# 前七個是安全審查找到的：關卡曾經只看到第一個重導向為止，或從最後一個 push 開始看。
+expect ask   "重導向後面接著強制推送的選項"                    'git push origin feat/x 2>&1 --force' "$odd"
+expect ask   "重導向後面接著有條件的強制推送，再接管線"        'git push origin feat/x 2>&1 --force-with-lease | tail -3' "$odd"
+expect ask   "&> 重導向後面接著強制推送的選項"                 'git push origin feat/x &>/dev/null --force' "$odd"
+expect ask   "重導向後面又點名 main"                           'git push origin feat/x >/dev/null main' "$tomain"
+expect ask   "重導向後面接著推到遠端 main 的寫法"              'git push origin feat/x 2>&1 feat/x:main' "$odd"
+expect ask   "選項的值剛好是 push 這個字"                      'git push -f -o push origin feat/x' "$odd"
+expect ask   "重導向後面接著加號參照"                          'git push origin feat/x 2>/dev/null +main' "$odd"
+# git 的設定可以改掉推送的目的地：remote.origin.push 會讓 git push origin feat/x 推到 main。
+# 設定可以寫在 git 與 push 之間、寫在前面的環境變數裡，或寫在版本庫的設定檔裡。
+cfg='remote.origin.push=refs/heads/feat/x:refs/heads/main'
+expect ask   "git 與 push 之間用 -c 設定推送目的地"            "git -c $cfg push origin feat/x" "$odd"
+expect ask   "前面用環境變數設定推送目的地"                    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/x:refs/heads/main git push origin feat/x" "$odd"
+git config remote.origin.push refs/heads/feat/x:refs/heads/main
+expect ask   "版本庫的設定檔裡有 remote.origin.push 時，標準寫法也要確認" 'git push origin feat/x' "設定了 remote.origin.push"
+git config --unset remote.origin.push
+git config remote.upstream.push refs/heads/feat/x:refs/heads/main
+expect ask   "遠端不叫 origin 時，它的 remote.<遠端>.push 一樣要確認"     'git push upstream feat/x' "設定了 remote.upstream.push"
+git config --unset remote.upstream.push
+# push.default 是 upstream（舊名 tracking），而且分支設了上游時，git push origin feat/x 會推到 feat/x 的上游。
+git config branch.feat/x.remote origin; git config branch.feat/x.merge refs/heads/main
+expect allow "分支的上游是 main，但 push.default 沒設成 upstream，放行"    'git push origin feat/x'
+git config push.default upstream
+expect ask   "push.default 是 upstream，分支的上游是 main，標準寫法也要確認" 'git push origin feat/x' "上游是 refs/heads/main"
+git config push.default tracking
+expect ask   "push.default 是舊名 tracking，也一樣要確認"                     'git push origin feat/x' "上游是 refs/heads/main"
+git config branch.feat/x.merge refs/heads/feat/x
+expect allow "push.default 是 tracking，分支的上游就是同名的分支，放行"   'git push origin feat/x'
+git config --unset branch.feat/x.remote; git config --unset branch.feat/x.merge; git config --unset push.default
+# 換行在 shell 裡是指令的分隔，不是空白：下面第一條其實是兩個指令，git push origin 會照設定推送目前的分支。
+# 被反斜線跳脫的換行則會被 shell 接起來，前後是同一個指令。
+NL=$'\n'
+expect ask   "遠端與分支之間換行"                              "git push origin${NL}feat/x" "$odd"
+expect ask   "git 與 push 之間是跳脫的換行"                    "git \\${NL}push origin main" "$tomain"
+expect ask   "跳脫的換行把全域選項接到推送前面"                "git -c $cfg \\${NL}push origin feat/x" "$odd"
+expect ask   "跳脫的換行把環境變數接到標準寫法前面"            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/x:refs/heads/main \\${NL}git push origin feat/x" "$odd"
+# 被反斜線跳脫的分號、>& 與 >| 重導向都不是指令的開頭：後面的 git push 其實是前一個指令的參數。
+expect ask   "標準寫法接在跳脫的分號後面"                      "git -c $cfg \\; git push origin feat/x" "$odd"
+expect ask   "標準寫法接在 >& 重導向後面"                      "git -c $cfg >&git push origin feat/x" "$odd"
+expect ask   "標準寫法接在 >| 重導向後面"                      "git -c $cfg >|git push origin feat/x" "$odd"
+# 分支是否存在要比對完整的名字。macOS 的檔案系統不分大小寫，show-ref 會把 Feat/X 當成 feat/x。
+expect ask   "分支名稱只是大小寫不同"                          'git push origin Feat/X' "$odd"
+expect ask   "主分支名稱只是大小寫不同"                        'git push origin MAIN' "$odd"
+expect ask   "分支名稱只寫了前半段"                            'git push origin feat' "$odd"
+# git update-ref 建得出名字以連字號開頭的分支，但 git push 會把 -f 當成強制推送的選項。
+git update-ref refs/heads/-f HEAD
+expect ask   "分支名稱以連字號開頭，即使真的有這個分支"        'git push origin -f' "$odd"
+git update-ref -d refs/heads/-f
+# 標準寫法拿掉之後，前面那個推送多出來的參數必須還留在原處被看到。
+# 比對到的文字包含指令開頭符號的前一個字，所以兩處的分號前面都要是 e（done; 與 --force;）才會一字不差。
+expect ask   "前一個推送的開頭與後一個標準寫法一字不差"        'echo done; git push origin feat/x 2>&1 --force; git push origin feat/x' "$odd"
+expect allow "一行裡推送兩個功能分支，逐一檢查後放行"          'git push origin feat/x && git push origin feat/main-page'
+expect allow "接在分號後面的標準寫法，放行"                    'git status; git push -u origin feat/x'
+expect allow "寫在括號裡的標準寫法，放行"                      '(git push -u origin feat/x)'
+expect allow "標準寫法的前後各有一行別的指令，放行"            "echo 開始${NL}git push -u origin feat/x${NL}echo 完成"
 
 # --- 未蓋章時的合併與提 MR
 expect deny  "未蓋章不能提 MR"                                 'gh pr create --fill' "尚未完成自審"
@@ -196,9 +313,17 @@ expect_mark ok   "內容齊全，且聲明沒有看得見的成果時，可以�
 write_doc nonenote; commit "doc 的聲明後面用括號說明理由"
 expect_mark ok   "聲明後面接括號說明理由，也算聲明"
 
-mkdir -p scripts; printf '#!/bin/sh\nexit 1\n' > scripts/verify.sh; chmod +x scripts/verify.sh; commit "基線檢查會失敗"
+# --- 蓋章的條件：基線檢查。找不到或不能執行都要拒絕，不能當成沒有基線檢查而略過。
+printf '#!/bin/sh\nexit 1\n' > scripts/verify.sh; commit "基線檢查會失敗"
 expect_mark fail "基線檢查沒有通過時不能蓋章" "基線檢查沒有通過"
-printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; commit "基線檢查會通過"
+chmod -x scripts/verify.sh; commit "基線檢查沒有執行權限"
+expect_mark fail "基線檢查沒有執行權限時不能蓋章" "沒有執行權限"
+git mv scripts/verify.sh scripts/verify.off; commit "基線檢查不見了"
+expect_mark fail "找不到基線檢查時不能蓋章" "找不到基線檢查"
+mkdir -p .claude; echo 'BASELINE_CMD=""' > .claude/mr.conf; commit "專案設定：沒有基線檢查"
+expect_mark ok   "專案在設定裡明確表示沒有基線檢查時，可以蓋章"
+git rm -q .claude/mr.conf; git mv scripts/verify.off scripts/verify.sh
+printf '#!/bin/sh\nexit 0\n' > scripts/verify.sh; chmod +x scripts/verify.sh; commit "基線檢查會通過"
 expect_mark ok   "基線檢查通過後可以蓋章"
 
 write_doc noneelsewhere; commit "doc 把無成果的聲明寫在別的章節"
@@ -343,14 +468,15 @@ expect_mark ok "條件齊全時可以蓋章"
 expect allow "已蓋章可以提 MR"                                 'gh pr create --fill'
 expect allow "把 main 合併進功能分支（同步），放行"            'git merge main'
 expect allow "在功能分支上 rebase 到 main，放行"               'git rebase main'
-expect allow "推送功能分支，放行"                              'git push -u origin feat/x'
-expect ask   "強制推送要使用者確認"                            'git push --force origin feat/x' "強制推送會改寫遠端歷史"
+expect allow "推送之後接著提 MR，放行，不會說成推送 main"      'git push -u origin feat/x && gh pr create --base main --fill'
 expect ask   "同一行先切回 main 再合併已蓋章分支，要使用者確認" 'git switch main && git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 git switch -q main
 expect ask   "已蓋章的分支合併進 main，要使用者確認"           'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 expect ask   "合併訊息裡的文字不影響判斷"                      'git merge --no-ff -m "merge main things" feat/x' "合併到 main 需要你本人確認"
 expect deny  "看不出合併對象時擋下"                            'git merge --no-ff "$BRANCH"' "看不出要合併哪個分支"
 expect ask   "推送 main 要使用者確認"                          'git push origin main' "推送 main 到遠端需要你本人確認"
+expect ask   "人在 main 上、不帶參數的推送，說明是在推送 main"    'git push' "推送 main 到遠端需要你本人確認"
+expect allow "人在 main 上，用標準寫法推送功能分支，放行"      'git push -u origin feat/x'
 expect ask   "在代管平台上合併要使用者確認"                    'gh pr merge 12 --squash' "在代管平台上合併 MR 需要你本人確認"
 
 # --- 蓋章後又有新提交：章失效

@@ -1,0 +1,202 @@
+情境：人在功能分支 feat/demo 上。下面每一條指令都交給關卡，問它可不可以執行。
+修正後的規則：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，認不得的一律先問。
+標準寫法必須是一個完整的指令：git 前面、git 與 push 之間不能有別的字，分支後面只能接 2>&1 與指令的結尾。
+
+## 推送功能分支的標準寫法：應該照常放行，不多問
+$ git push -u origin feat/demo
+  修正前：放行
+  修正後：放行
+
+$ git push origin feat/demo
+  修正前：放行
+  修正後：放行
+
+$ git push -u origin feat/demo 2>&1 | tail -3
+  修正前：放行
+  修正後：放行
+
+## 把東西推到遠端的 main：每一條都應該先問
+$ git push origin main
+  修正前：要你確認。推送 main 到遠端需要你本人確認。
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin main;echo 完成
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin HEAD:main
+  修正前：要你確認。推送 main 到遠端需要你本人確認。
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin HEAD:refs/heads/main
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin refs/heads/main
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin heads/main
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin "main"
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push --all origin
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin --all;echo 完成
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+## 強制推送：每一條都應該先問
+$ git push --force origin feat/demo
+  修正前：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin feat/demo --force;echo 完成
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push -uf origin feat/demo
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin +feat/demo
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin "+feat/demo"
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ (git push --mirror)
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+## 其他認不得的寫法：應該先問
+$ git push
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin HEAD
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin "$b"
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin no-such-branch
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+## 關卡原本認不出是推送的寫法：應該先問
+$ HTTPS_PROXY=http://proxy.example:8080 git push origin main
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ if true; then git push origin main; fi
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git --no-pager push origin main
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git --git-dir .git push --force origin main
+  修正前：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ bash -c 'git push origin main'
+  修正前：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+## 不是推送的指令：不應該被當成推送
+$ git stash push -m 暫存
+  修正前：放行
+  修正後：放行
+
+
+下面兩段多對照一個版本：安全審查時這個分支上的關卡（提交 5ab00d4）。
+
+## 安全審查找到的寫法：審查時的版本只看指令的一部分，會放行。應該先問
+$ git push origin feat/demo 2>&1 --force
+  main 上的關卡：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin feat/demo 2>&1 --force-with-lease | tail -3
+  main 上的關卡：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin feat/demo &>/dev/null --force
+  main 上的關卡：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin feat/demo >/dev/null main
+  main 上的關卡：要你確認。推送 main 到遠端需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin feat/demo 2>&1 feat/demo:main
+  main 上的關卡：要你確認。推送 main 到遠端需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push -f -o push origin feat/demo
+  main 上的關卡：要你確認。強制推送會改寫遠端歷史，需要你本人確認。
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git push origin feat/demo 2>/dev/null +main
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+## 同一類、這次一併找到的寫法：指令裡別處的東西改掉了推送的目的地或對象。應該先問
+$ git -c remote.origin.push=refs/heads/feat/demo:refs/heads/main push origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/demo:refs/heads/main git push origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+$ git \
+push origin main
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。推送 main 到遠端需要你本人確認。
+
+$ git push origin Feat/Demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
+（下一條執行前，示範版本庫的設定檔加了 remote.origin.push = refs/heads/feat/demo:refs/heads/main）
+$ git push origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。遠端 origin 設定了 remote.origin.push，這次推送可能落在別的分支（包括 main），需要你本人確認。
+
+（下一條執行前，示範版本庫的設定檔改成 push.default = upstream，而且 feat/demo 的上游是 origin 的 main）
+$ git push origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。push.default 是 upstream，而且分支 feat/demo 的上游是 refs/heads/main，這次推送可能落在那裡，需要你本人確認。
+
+## 副作用，不是漏洞：前面帶代理伺服器設定的標準寫法
+它不會改變推送落在哪個分支，main 上的關卡放行沒有錯。現在只放行完整的標準寫法，所以它也會問。
+$ HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
+
