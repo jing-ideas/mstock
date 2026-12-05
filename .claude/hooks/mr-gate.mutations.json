@@ -5,6 +5,8 @@
     ".claude/hooks/mr-gate.test.sh"
   ],
   "test": [
+    "env",
+    "MR_GATE_TEST_FAIL_FAST=1",
     "bash",
     ".claude/hooks/mr-gate.test.sh"
   ],
@@ -444,105 +446,6 @@
       ]
     },
     {
-      "name": "強制推送不用確認",
-      "replace": [
-        [
-          "      ask \"強制推送會改寫遠端歷史，需要你本人確認。\"",
-          "      :"
-        ]
-      ]
-    },
-    {
-      "name": "參照前面的加號不算強制推送",
-      "replace": [
-        [
-          " \\\n       || has \"${G}push.*[[:space:]]\\+[^[:space:]]\"; then",
-          "; then"
-        ]
-      ]
-    },
-    {
-      "name": "鏡像推送不算強制推送",
-      "replace": [
-        [
-          "(--force|--force-with-lease|-f|--mirror)",
-          "(--force|--force-with-lease|-f)"
-        ]
-      ]
-    },
-    {
-      "name": "人不在主分支上時，推送主分支不用確認",
-      "replace": [
-        [
-          "       || has \"${G}push.*[[:space:]:]${Q}(refs/heads/)?${MAIN_BRANCH}${END}\" \\\n",
-          ""
-        ]
-      ]
-    },
-    {
-      "name": "不認完整的參照名稱 refs/heads/main",
-      "replace": [
-        [
-          "${Q}(refs/heads/)?${MAIN_BRANCH}${END}",
-          "${Q}${MAIN_BRANCH}${END}"
-        ]
-      ]
-    },
-    {
-      "name": "主分支名稱包在引號裡就不認",
-      "replace": [
-        [
-          "local Q=\"[\\\"']?\" END=",
-          "local Q=\"\" END="
-        ]
-      ]
-    },
-    {
-      "name": "主分支名稱後面緊接著分號就不認",
-      "replace": [
-        [
-          "END=\"([[:space:];&|)\\\"']|\\$)\"",
-          "END=\"([[:space:]\\\"']|\\$)\""
-        ]
-      ]
-    },
-    {
-      "name": "不檢查主分支名稱在哪裡結束（maintenance 也當成 main）",
-      "replace": [
-        [
-          "(refs/heads/)?${MAIN_BRANCH}${END}\"",
-          "(refs/heads/)?${MAIN_BRANCH}\""
-        ]
-      ]
-    },
-    {
-      "name": "不檢查主分支名稱從哪裡開始（feat/main 也當成 main）",
-      "replace": [
-        [
-          "push.*[[:space:]:]${Q}(refs/heads/)?",
-          "push.*[[:space:]:/]${Q}(refs/heads/)?"
-        ]
-      ]
-    },
-    {
-      "name": "用 --all 一次推送所有分支不用確認",
-      "replace": [
-        [
-          "(--all|--branches)",
-          "(--branches)"
-        ]
-      ]
-    },
-    {
-      "name": "用 --branches 一次推送所有分支不用確認",
-      "replace": [
-        [
-          "(--all|--branches)",
-          "(--all)"
-        ]
-      ]
-    },
-    {
       "name": "找不到基線檢查時不拒絕",
       "replace": [
         [
@@ -575,6 +478,141 @@
         [
           "  if [ -n \"$BASELINE_CMD\" ]; then",
           "  if true; then"
+        ]
+      ]
+    },
+    {
+      "name": "非標準寫法的推送不用確認",
+      "replace": [
+        [
+          "    ask \"這條推送指令不是標準寫法",
+          "    : \"這條推送指令不是標準寫法"
+        ]
+      ]
+    },
+    {
+      "name": "推送主分支也算標準寫法",
+      "replace": [
+        [
+          "  [ \"$name\" != \"$MAIN_BRANCH\" ] && git show-ref",
+          "  git show-ref"
+        ]
+      ]
+    },
+    {
+      "name": "不存在的分支也算標準寫法",
+      "replace": [
+        [
+          "git show-ref --verify -q \"refs/heads/${name}\"",
+          "true"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查推送參數的樣子（多出來的選項也算標準寫法）",
+      "replace": [
+        [
+          "[A-Za-z0-9._/-]+$' || return 1",
+          "[A-Za-z0-9._/-]+$' || true"
+        ]
+      ]
+    },
+    {
+      "name": "選項佔了遠端的位置也算標準寫法",
+      "replace": [
+        [
+          "[[:space:]]+)?[A-Za-z0-9][A-Za-z0-9._-]*[[:space:]]+",
+          "[[:space:]]+)?[A-Za-z0-9._-]+[[:space:]]+"
+        ]
+      ]
+    },
+    {
+      "name": "帶 -u 的推送不算標準寫法",
+      "replace": [
+        [
+          "'^((-u|--set-upstream)[[:space:]]+)?",
+          "'^"
+        ]
+      ]
+    },
+    {
+      "name": "帶 --set-upstream 的推送不算標準寫法",
+      "replace": [
+        [
+          "(-u|--set-upstream)",
+          "(-u)"
+        ]
+      ]
+    },
+    {
+      "name": "推送後面的輸出重導向沒有去掉",
+      "replace": [
+        [
+          " \\\n           -e 's/[[:space:]]+[0-9]*[<>].*$//'",
+          " \\\n          "
+        ]
+      ]
+    },
+    {
+      "name": "推送後面接著別的指令時，把別的指令也當成推送的參數",
+      "replace": [
+        [
+          "push([[:space:]][^;&|)]*)?\"\n  local seg args",
+          "push([[:space:]].*)?\"\n  local seg args"
+        ]
+      ]
+    },
+    {
+      "name": "一行裡只檢查第一次推送",
+      "replace": [
+        [
+          "    routine_push \"$args\" && continue",
+          "    routine_push \"$args\" && exit 0"
+        ]
+      ]
+    },
+    {
+      "name": "點名主分支推送時，沒有說明是在推送主分支",
+      "replace": [
+        [
+          " || [ \"${args##*[[:space:]]}\" = \"$MAIN_BRANCH\" ]; then",
+          "; then"
+        ]
+      ]
+    },
+    {
+      "name": "人在主分支上推送時，沒有說明是在推送主分支",
+      "replace": [
+        [
+          "    if [ \"$effective\" = \"$MAIN_BRANCH\" ] || [ \"${args",
+          "    if [ \"${args"
+        ]
+      ]
+    },
+    {
+      "name": "git 前面帶著環境變數、then、time 時認不出是推送",
+      "replace": [
+        [
+          "local P=\"(^|[^[:alnum:]_.-])git(",
+          "local P=\"${S}git("
+        ]
+      ]
+    },
+    {
+      "name": "git 與 push 之間有全域選項時認不出是推送",
+      "replace": [
+        [
+          "git([[:space:]]+(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"\n  local seg",
+          "git[[:space:]]+push([[:space:]][^;&|)]*)?\"\n  local seg"
+        ]
+      ]
+    },
+    {
+      "name": "git 與 push 之間夾著任何字都當成推送（git stash push 也算）",
+      "replace": [
+        [
+          "(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"\n  local seg",
+          "([^[:space:];&|]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"\n  local seg"
         ]
       ]
     }

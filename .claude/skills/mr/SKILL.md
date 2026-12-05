@@ -119,7 +119,7 @@ argument-hint: "[start <任務說明> | finish]"
 
 1. 全部提交後執行 `.claude/hooks/mr-gate.sh mark`。它會檢查 MR 說明沒有留白、成果證據是在目前的程式上取得的、基線通過，然後為目前提交蓋章。之後只要有新提交，章就失效，需要審查新的差異後重新蓋。
 2. 向使用者提 MR。訊息開頭是一句話摘要與風險等級，接著是成果（看得到什麼、證據在哪）、需要他親自看或決定的事，最後附上 MR 說明的路徑。不要貼程式碼差異。
-3. 若 `.claude/mr.conf` 設定了代管平台（`MR_HOST=github` 或 `MR_HOST=gitlab`），推送分支並用 `gh pr create` 或 `glab mr create` 建立 MR。內文使用 MR 說明，開頭放 MR 說明檔在該分支上的網址，因為截圖在那個頁面上一定能正常顯示。沒有設定代管平台時，MR 說明檔加上對話中的摘要就是 MR。
+3. 若 `.claude/mr.conf` 設定了代管平台（`MR_HOST=github` 或 `MR_HOST=gitlab`），用 `git push -u origin <分支>` 推送分支，再用 `gh pr create` 或 `glab mr create` 建立 MR。推送只有這一種寫法會直接放行，其他寫法關卡都會請使用者確認。內文使用 MR 說明，開頭放 MR 說明檔在該分支上的網址，因為截圖在那個頁面上一定能正常顯示。沒有設定代管平台時，MR 說明檔加上對話中的摘要就是 MR。
 4. 等使用者決定。代理的審查通過不等於使用者同意。只有使用者明確說合併時才合併：先 `git switch main`，再單獨執行 `git merge --no-ff <分支>`。關卡會請使用者確認。
 5. 有代管平台時，合併後再單獨執行 `git push origin <主分支>`，關卡會再請使用者確認一次。平台上的 MR 會自動標成已合併。
 

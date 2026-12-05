@@ -4,7 +4,7 @@
 #
 # 成果有三樣：
 #   1. GitHub 上的私有庫：查它實際的狀態（存在、私有、預設分支、沒登入的人看不到）
-#   2. 人在功能分支上時，各種把東西推到遠端 main 的寫法：關卡修正前後各自的反應
+#   2. 人在功能分支上時的各種推送寫法：關卡修正前後各自的反應
 #   3. 基線檢查不能執行時蓋章：關卡修正前後各自的反應
 # 第 2、3 樣在暫存的版本庫裡演練，只是問關卡「這條指令可以執行嗎」，不會真的推送任何東西。
 # 「修正前」用的是這個 MR 開工時 main 上的關卡，從版本庫裡取出來。
@@ -29,9 +29,7 @@ must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}�
 {
   echo "## GitHub 上的庫：用登入的帳號查到的實際狀態"
   echo "\$ gh api repos/$repo"
-  name=$(gh api "repos/$repo" --jq .full_name)
-  private=$(gh api "repos/$repo" --jq .private)
-  default=$(gh api "repos/$repo" --jq .default_branch)
+  IFS=$'\t' read -r name private default <<<"$(gh api "repos/$repo" --jq '[.full_name, .private, .default_branch] | @tsv')"
   printf '名稱：%s\n是否私有：%s\n預設分支：%s\n\n' "$name" "$private" "$default"
   must_be "庫的名稱" "$name" "$repo"
   must_be "是否私有" "$private" true
@@ -90,23 +88,42 @@ row() {  # row <指令> <修正前必須包含> <修正後必須包含>
 }
 {
   echo "情境：人在功能分支 feat/demo 上。下面每一條指令都交給關卡，問它可不可以執行。"
+  echo "修正後的規則：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，認不得的一律先問。"
   echo
-  echo "## 把東西推到遠端的 main：每一種寫法都應該要你確認"
-  row 'git push origin main'                  "推送 main 到遠端需要你本人確認" "推送 main 到遠端需要你本人確認"
-  row 'git push origin HEAD:main'             "推送 main 到遠端需要你本人確認" "推送 main 到遠端需要你本人確認"
-  row 'git push origin HEAD:refs/heads/main'  "放行"                           "推送 main 到遠端需要你本人確認"
-  row 'git push origin refs/heads/main'       "放行"                           "推送 main 到遠端需要你本人確認"
-  row 'git push origin "main"'                "放行"                           "推送 main 到遠端需要你本人確認"
-  row 'git push origin main;echo 完成'        "放行"                           "推送 main 到遠端需要你本人確認"
-  row 'git push --all origin'                 "放行"                           "推送 main 到遠端需要你本人確認"
-  echo "## 強制推送：每一種寫法都應該要你確認"
-  row 'git push --force origin feat/demo'     "強制推送會改寫遠端歷史"         "強制推送會改寫遠端歷史"
-  row 'git push origin +feat/demo'            "放行"                           "強制推送會改寫遠端歷史"
-  row 'git push --mirror origin'              "放行"                           "強制推送會改寫遠端歷史"
-  echo "## 推送功能分支：應該照常放行，不多問"
-  row 'git push -u origin feat/demo'          "放行"                           "放行"
-  row 'git push origin feat/main-page'        "放行"                           "放行"
-  row 'git push origin maintenance'           "放行"                           "放行"
+  main="推送 main 到遠端需要你本人確認"; odd="不是標準寫法"; force="強制推送會改寫遠端歷史"
+  echo "## 推送功能分支的標準寫法：應該照常放行，不多問"
+  row 'git push -u origin feat/demo'                 "放行"   "放行"
+  row 'git push origin feat/demo'                    "放行"   "放行"
+  row 'git push -u origin feat/demo 2>&1 | tail -3'  "放行"   "放行"
+  echo "## 把東西推到遠端的 main：每一條都應該先問"
+  row 'git push origin main'                         "$main"  "$main"
+  row 'git push origin main;echo 完成'               "放行"   "$main"
+  row 'git push origin HEAD:main'                    "$main"  "$odd"
+  row 'git push origin HEAD:refs/heads/main'         "放行"   "$odd"
+  row 'git push origin refs/heads/main'              "放行"   "$odd"
+  row 'git push origin heads/main'                   "放行"   "$odd"
+  row 'git push origin "main"'                       "放行"   "$odd"
+  row 'git push --all origin'                        "放行"   "$odd"
+  row 'git push origin --all;echo 完成'              "放行"   "$odd"
+  echo "## 強制推送：每一條都應該先問"
+  row 'git push --force origin feat/demo'            "$force" "$odd"
+  row 'git push origin feat/demo --force;echo 完成'  "放行"   "$odd"
+  row 'git push -uf origin feat/demo'                "放行"   "$odd"
+  row 'git push origin +feat/demo'                   "放行"   "$odd"
+  row 'git push origin "+feat/demo"'                 "放行"   "$odd"
+  row '(git push --mirror)'                          "放行"   "$odd"
+  echo "## 其他認不得的寫法：應該先問"
+  row 'git push'                                     "放行"   "$odd"
+  row 'git push origin HEAD'                         "放行"   "$odd"
+  row 'git push origin "$b"'                         "放行"   "$odd"
+  row 'git push origin no-such-branch'               "放行"   "$odd"
+  echo "## 關卡原本認不出是推送的寫法：應該先問"
+  row 'HTTPS_PROXY=http://proxy.example:8080 git push origin main'  "放行"  "$main"
+  row 'if true; then git push origin main; fi'       "放行"   "$main"
+  row 'git --no-pager push origin main'              "放行"   "$main"
+  row "bash -c 'git push origin main'"               "放行"   "$odd"
+  echo "## 不是推送的指令：不應該被當成推送"
+  row 'git stash push -m 暫存'                       "放行"   "放行"
 } > "$out/gate-push.txt"
 
 # ---------------------------------------------------------------- 三、基線檢查不能執行時蓋章
