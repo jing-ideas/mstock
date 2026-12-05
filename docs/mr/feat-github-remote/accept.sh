@@ -148,7 +148,6 @@ mark() {  # mark <標題> <關卡腳本> <預期：蓋章|拒絕> <關卡的訊�
   printf '%s\n' "$said" | sed 's/^/    /'
   if [ "$rc" -eq 0 ]; then must_be "${1}的結果" 蓋章 "$3"; else must_be "${1}的結果" 拒絕 "$3"; fi
   must_contain "${1}的訊息" "$said" "$4"
-  rm -rf .git/mr-gate   # 拿掉剛蓋的章，下一步從沒有章的狀態開始
 }
 {
   echo "情境：示範用的版本庫裡，基線檢查 scripts/verify.sh 是一支故意失敗的腳本。"

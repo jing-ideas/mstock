@@ -615,6 +615,24 @@
           "([^[:space:];&|]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"\n  local seg"
         ]
       ]
+    },
+    {
+      "name": "遠端的位置寫成網址或路徑也算標準寫法",
+      "replace": [
+        [
+          "[[:space:]]+)?[A-Za-z0-9][A-Za-z0-9._-]*[[:space:]]+",
+          "[[:space:]]+)?[^-[:space:]][^[:space:]]*[[:space:]]+"
+        ]
+      ]
+    },
+    {
+      "name": "分支的位置帶著加號或引號也算標準寫法",
+      "replace": [
+        [
+          "[[:space:]]+[A-Za-z0-9._/-]+$' || return 1",
+          "[[:space:]]+[^[:space:]]+$' || return 1"
+        ]
+      ]
     }
   ]
 }

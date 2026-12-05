@@ -176,7 +176,9 @@ echo b > b.txt; commit work
 
 # --- 推送：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，其餘都要使用者確認。
 # 下面「要確認」的情境是抽樣，不是清單：規則不靠列舉危險的寫法，認不得的一律問。
-git branch feat/main-page; git branch origin
+# 另外建幾個名字特別的本機分支，讓「分支存在」這個條件不會碰巧替別的條件擋下來：
+# 與遠端同名的 origin，以及名字本身就以加號開頭的 +feat/x（git 建得出來）。
+git branch feat/main-page; git branch origin; git branch '+feat/x'
 odd="不是標準寫法"; tomain="推送 main 到遠端需要你本人確認"
 expect allow "推送功能分支，放行"                              'git push -u origin feat/x'
 expect allow "不帶 -u 也放行"                                  'git push origin feat/x'
@@ -210,6 +212,7 @@ expect ask   "不存在的分支"                                    'git push o
 expect ask   "推到遠端的另一個名字"                            'git push origin feat/x:feat/y' "$odd"
 expect ask   "刪除遠端的分支"                                  'git push origin --delete feat/x' "$odd"
 expect ask   "一次推送兩個分支"                                'git push origin feat/x feat/main-page' "$odd"
+expect ask   "遠端寫成網址，不是遠端的名字"                    'git push https://example.com/x.git feat/x' "$odd"
 # 推送的偵測刻意放寬：git 前面帶著別的東西、中間夾著全域選項，都還是推送。
 expect ask   "前面帶環境變數的推送"                            'HTTPS_PROXY=http://proxy.example:8080 git push origin main' "$tomain"
 expect ask   "寫在 if 裡面的推送"                              'if true; then git push origin main; fi' "$tomain"
