@@ -6,7 +6,7 @@
 #   1. GitHub 上的私有庫：查它實際的狀態（存在、私有、預設分支、沒登入的人看不到）
 #   2. 人在功能分支上時的各種推送寫法：關卡修正前後各自的反應
 #   3. 基線檢查不能執行時蓋章：關卡修正前後各自的反應
-#   4. 為什麼 git 前面的設定也要管：在本機的示範遠端實際推一次，看遠端的 main 有沒有被換掉
+#   4. 為什麼指令裡與設定檔裡的設定也要管：在本機的示範遠端實際推兩次，看遠端的 main 有沒有被換掉
 # 第 2、3 樣在暫存的版本庫裡演練，只是問關卡「這條指令可以執行嗎」，不會真的推送任何東西。
 # 第 4 樣真的會推送，但遠端是暫存資料夾裡的空版本庫，不連網路。
 # 「修正前」用的是這個 MR 開工時 main 上的關卡，從版本庫裡取出來。
@@ -163,6 +163,10 @@ row3() {  # row3 <指令> <main 上必須包含> <審查時必須包含> <修正
   echo "（下一條執行前，示範版本庫的設定檔加了 remote.origin.push = refs/heads/feat/demo:refs/heads/main）"
   row3 'git push origin feat/demo'                                    "放行" "放行" "設定了 remote.origin.push"
   git config --unset remote.origin.push
+  git config push.default upstream; git config branch.feat/demo.remote origin; git config branch.feat/demo.merge refs/heads/main
+  echo "（下一條執行前，示範版本庫的設定檔改成 push.default = upstream，而且 feat/demo 的上游是 origin 的 main）"
+  row3 'git push origin feat/demo'                                    "放行" "放行" "上游是 refs/heads/main"
+  git config --unset push.default; git config --unset branch.feat/demo.remote; git config --unset branch.feat/demo.merge
 } > "$out/gate-push.txt"
 
 # ---------------------------------------------------------------- 三、基線檢查不能執行時蓋章
@@ -234,4 +238,19 @@ mark() {  # mark <標題> <關卡腳本> <預期：蓋章|拒絕> <關卡的訊�
   must_be "推送之後遠端 main 的提交" "$(git -C ../remote.git rev-parse main)" "$(git rev-parse feat/x)"
   echo
   echo "結論：功能分支被推到了遠端的 main。所以關卡只放行 git 前面、git 與 push 之間什麼都沒有的寫法。"
+  echo
+  echo "## 設定寫在版本庫的設定檔裡，指令本身就是標準寫法"
+  git -C ../remote.git update-ref refs/heads/main "$(git rev-parse main)"
+  git config push.default upstream; git config branch.feat/x.remote origin; git config branch.feat/x.merge refs/heads/main
+  echo "先把遠端的 main 改回：$(git -C ../remote.git log -1 --format='%h %s' main)"
+  echo "設定檔裡：push.default = $(git config push.default)；feat/x 的上游 = $(git config branch.feat/x.remote) 的 $(git config branch.feat/x.merge)"
+  echo
+  echo "\$ git push origin feat/x"
+  git push origin feat/x 2>&1 | sed 's/^/  /'
+  echo
+  echo "遠端的 main 現在是：$(git -C ../remote.git log -1 --format='%h %s' main)"
+  must_be "設定檔改了上游時，遠端 main 的提交" "$(git -C ../remote.git rev-parse main)" "$(git rev-parse feat/x)"
+  echo
+  echo "結論：指令一字不差是標準寫法，功能分支照樣落在遠端的 main。所以關卡放行標準寫法之前，"
+  echo "還要看 remote.<遠端>.push 與 push.default、分支的上游這兩組設定。"
 ) > "$out/push-redirect.txt"

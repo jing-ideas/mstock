@@ -241,6 +241,16 @@ expect ask   "前面用環境變數設定推送目的地"                    "GI
 git config remote.origin.push refs/heads/feat/x:refs/heads/main
 expect ask   "版本庫的設定檔裡有 remote.origin.push 時，標準寫法也要確認" 'git push origin feat/x' "設定了 remote.origin.push"
 git config --unset remote.origin.push
+# push.default 是 upstream（舊名 tracking），而且分支設了上游時，git push origin feat/x 會推到 feat/x 的上游。
+git config branch.feat/x.remote origin; git config branch.feat/x.merge refs/heads/main
+expect allow "分支的上游是 main，但 push.default 沒設成 upstream，放行"    'git push origin feat/x'
+git config push.default upstream
+expect ask   "push.default 是 upstream，分支的上游是 main，標準寫法也要確認" 'git push origin feat/x' "上游是 refs/heads/main"
+git config push.default tracking
+expect ask   "push.default 是舊名 tracking，也一樣要確認"                     'git push origin feat/x' "上游是 refs/heads/main"
+git config branch.feat/x.merge refs/heads/feat/x
+expect allow "push.default 是 tracking，分支的上游就是同名的分支，放行"   'git push origin feat/x'
+git config --unset branch.feat/x.remote; git config --unset branch.feat/x.merge; git config --unset push.default
 # 換行在 shell 裡是指令的分隔，不是空白：下面第一條其實是兩個指令，git push origin 會照設定推送目前的分支。
 # 被反斜線跳脫的換行則會被 shell 接起來，前後是同一個指令。
 NL=$'\n'

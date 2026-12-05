@@ -228,14 +228,23 @@ hook() {
   # git --no-pager log --grep push 這種寫法也會，因為 log 會被當成 --no-pager 的值。
   local P="(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]*([[:space:]]+(\"[^\"]*\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?"
   # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「push」是同一個指令。
-  local rest=${CMD//"\\$NL"/} m pre lead remote name term bad=""
+  local rest=${CMD//"\\$NL"/} m pre lead remote name term upstream bad=""
   while [[ $rest =~ $ROUTINE_PUSH ]]; do
     m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}; lead=${BASH_REMATCH[2]}
     remote=${BASH_REMATCH[7]}; name=${BASH_REMATCH[8]}; term=${BASH_REMATCH[10]}
     routine_branch "$name" || { bad=${m#"$pre"}; break; }
-    # remote.<遠端>.push 會讓 git push <遠端> <分支> 推到設定裡寫的分支，包括主分支。
+    # 分支後面沒寫冒號時，git 推到哪個分支由設定決定。git 的 builtin/push.c 只有兩條路會換掉目的地：
+    # remote.<遠端>.push；以及 push.default 是 upstream（舊名 tracking）而且分支設了別的上游。
+    # 兩者都可能讓 git push <遠端> <分支> 落在主分支。
+    # git 實際上還要求 branch.<分支>.remote 有設（任何遠端都算）。這裡不看這一項，寧可多問。
     [ -z "$(git config --get-all "remote.${remote}.push")" ] \
       || ask "遠端 ${remote} 設定了 remote.${remote}.push，這次推送可能落在別的分支（包括 ${MAIN_BRANCH}），需要你本人確認。"
+    case "$(git config --get push.default)" in
+      upstream|tracking)
+        upstream=$(git config --get-all "branch.${name}.merge")
+        [ -z "$upstream" ] || [ "$upstream" = "refs/heads/${name}" ] \
+          || ask "push.default 是 upstream，而且分支 ${name} 的上游是 ${upstream}，這次推送可能落在那裡，需要你本人確認。" ;;
+    esac
     # 在比對到的位置原地換掉，前後的文字原封不動。不能用「換掉第一個長得一樣的字串」：
     # 同樣的字可能更早出現在另一個指令裡，換錯地方會把那個指令後面的參數藏起來。
     rest="${pre}${lead} :${term}${rest#"$m"}"

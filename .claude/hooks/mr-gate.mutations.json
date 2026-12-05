@@ -831,6 +831,33 @@
           "("
         ]
       ]
+    },
+    {
+      "name": "push.default 是 upstream 時不檢查分支的上游",
+      "replace": [
+        [
+          "      upstream|tracking)",
+          "      no-such-mode)"
+        ]
+      ]
+    },
+    {
+      "name": "push.default 只認 upstream，不認舊名 tracking",
+      "replace": [
+        [
+          "      upstream|tracking)",
+          "      upstream)"
+        ]
+      ]
+    },
+    {
+      "name": "分支的上游就是同名的分支也要確認",
+      "replace": [
+        [
+          "[ \"$upstream\" = \"refs/heads/${name}\" ]",
+          "false"
+        ]
+      ]
     }
   ]
 }
