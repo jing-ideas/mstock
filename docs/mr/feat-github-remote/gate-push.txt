@@ -170,11 +170,6 @@ $ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs
   安全審查時的版本：放行
   修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
 
-$ HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo
-  main 上的關卡：放行
-  安全審查時的版本：放行
-  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
-
 $ git \
 push origin main
   main 上的關卡：放行
@@ -197,4 +192,11 @@ $ git push origin feat/demo
   main 上的關卡：放行
   安全審查時的版本：放行
   修正後：要你確認。push.default 是 upstream，而且分支 feat/demo 的上游是 refs/heads/main，這次推送可能落在那裡，需要你本人確認。
+
+## 副作用，不是漏洞：前面帶代理伺服器設定的標準寫法
+它不會改變推送落在哪個分支，main 上的關卡放行沒有錯。現在只放行完整的標準寫法，所以它也會問。
+$ HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo
+  main 上的關卡：放行
+  安全審查時的版本：放行
+  修正後：要你確認。這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 main，或改寫遠端的歷史，需要你本人確認。
 
