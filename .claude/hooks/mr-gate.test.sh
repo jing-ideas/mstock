@@ -218,6 +218,8 @@ expect ask   "前面帶環境變數的推送"                            'HTTPS_
 expect ask   "寫在 if 裡面的推送"                              'if true; then git push origin main; fi' "$tomain"
 expect ask   "前面加上 time 的推送"                            'time git push origin HEAD:main' "$odd"
 expect ask   "git 與 push 之間有全域選項"                      'git --no-pager push origin main' "$tomain"
+expect ask   "git 與 push 之間的全域選項後面隔著空格接值"      'git --git-dir .git push --force origin main' "$tomain"
+expect ask   "全域選項的值包在引號裡，中間有空格"              'git -c "user.name=示範 用" push origin main' "$tomain"
 expect ask   "包在引號裡交給另一個 shell 執行的推送"           "bash -c 'git push origin main'" "$odd"
 expect ask   "提交訊息裡提到 git push 會多問一次，寧可多問"    'git commit -m "說明 git push 的規則"' "$odd"
 expect allow "git stash push 不是推送，放行"                   'git stash push -m 暫存'

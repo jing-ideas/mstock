@@ -136,6 +136,7 @@ row3() {  # row3 <指令> <main 上必須包含> <審查時必須包含> <修正
   row 'HTTPS_PROXY=http://proxy.example:8080 git push origin main'  "放行"  "$main"
   row 'if true; then git push origin main; fi'       "放行"   "$main"
   row 'git --no-pager push origin main'              "放行"   "$main"
+  row 'git --git-dir .git push --force origin main'  "放行"   "$main"
   row "bash -c 'git push origin main'"               "放行"   "$odd"
   echo "## 不是推送的指令：不應該被當成推送"
   row 'git stash push -m 暫存'                       "放行"   "放行"

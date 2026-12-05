@@ -494,7 +494,7 @@
       "name": "git 與 push 之間有全域選項時認不出是推送",
       "replace": [
         [
-          "git([[:space:]]+(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          "git([[:space:]]+-[^[:space:]]*([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
           "git[[:space:]]+push([[:space:]][^;&|)]*)?\""
         ]
       ]
@@ -503,8 +503,8 @@
       "name": "git 與 push 之間夾著任何字都當成推送（git stash push 也算）",
       "replace": [
         [
-          "(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
-          "([^[:space:];&|]+))*[[:space:]]+push([[:space:]][^;&|)]*)?\""
+          "([[:space:]]+-[^[:space:]]*([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          "([[:space:]]+[^[:space:];&|]+)*[[:space:]]+push([[:space:]][^;&|)]*)?\""
         ]
       ]
     },
@@ -811,6 +811,24 @@
         [
           "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] \\\n     || printf",
           "  if false \\\n     || printf"
+        ]
+      ]
+    },
+    {
+      "name": "全域選項後面隔著空格接的值不算（git --git-dir .git push 認不出是推送）",
+      "replace": [
+        [
+          "([[:space:]]+(\\\"[^\\\"]*\\\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?\"",
+          ")*[[:space:]]+push([[:space:]][^;&|)]*)?\""
+        ]
+      ]
+    },
+    {
+      "name": "全域選項的值不認引號（-c \"有 空格\" 後面的推送認不出來）",
+      "replace": [
+        [
+          "(\\\"[^\\\"]*\\\"|'[^']*'|",
+          "("
         ]
       ]
     }

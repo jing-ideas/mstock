@@ -222,8 +222,11 @@ hook() {
   #
   # P：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
   # git 前面是什麼都可以（環境變數、then、time、引號），git 與 push 之間可以有全域選項。
-  # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送。
-  local P="(^|[^[:alnum:]_.-])git([[:space:]]+(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?"
+  # 全域選項後面可以接一個值（-C 目錄、--git-dir .git、-c "名稱=有 空格 的值"），
+  # 不必知道是哪幾個選項要接值：git 的全域選項最多接一個值。
+  # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送；
+  # git --no-pager log --grep push 這種寫法也會，因為 log 會被當成 --no-pager 的值。
+  local P="(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]*([[:space:]]+(\"[^\"]*\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?"
   # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「push」是同一個指令。
   local rest=${CMD//"\\$NL"/} m pre lead remote name term bad=""
   while [[ $rest =~ $ROUTINE_PUSH ]]; do
