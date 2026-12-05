@@ -156,7 +156,6 @@ row3() {  # row3 <指令> <main 上必須包含> <審查時必須包含> <修正
   row3 "git -c $cfg push origin feat/demo"                            "放行" "放行" "$odd"
   row3 "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/demo:refs/heads/main git push origin feat/demo" \
                                                                       "放行" "放行" "$odd"
-  row3 'HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo' "放行" "放行" "$odd"
   row3 "git \\"$'\n'"push origin main"                                "放行" "放行" "$main"
   row3 'git push origin Feat/Demo'                                    "放行" "放行" "$odd"
   git config remote.origin.push refs/heads/feat/demo:refs/heads/main
@@ -167,6 +166,9 @@ row3() {  # row3 <指令> <main 上必須包含> <審查時必須包含> <修正
   echo "（下一條執行前，示範版本庫的設定檔改成 push.default = upstream，而且 feat/demo 的上游是 origin 的 main）"
   row3 'git push origin feat/demo'                                    "放行" "放行" "上游是 refs/heads/main"
   git config --unset push.default; git config --unset branch.feat/demo.remote; git config --unset branch.feat/demo.merge
+  echo "## 副作用，不是漏洞：前面帶代理伺服器設定的標準寫法"
+  echo "它不會改變推送落在哪個分支，main 上的關卡放行沒有錯。現在只放行完整的標準寫法，所以它也會問。"
+  row3 'HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo' "放行" "放行" "$odd"
 } > "$out/gate-push.txt"
 
 # ---------------------------------------------------------------- 三、基線檢查不能執行時蓋章

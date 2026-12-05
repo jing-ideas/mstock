@@ -162,6 +162,7 @@ expect deny  "用完整路徑呼叫 git 也擋"                         '/usr/bi
 expect ask   "在 main 上 cherry-pick 要使用者確認"             'git cherry-pick abc1234' "會直接改動 main 的歷史"
 expect ask   "在 main 上 revert 要使用者確認"                  'git revert HEAD' "會直接改動 main 的歷史"
 expect ask   "在 main 上 reset --hard 要使用者確認"            'git reset --hard feat/x' "會直接改動 main 的歷史"
+expect ask   "在 main 上 pull 要使用者確認（合併後讓本機跟上）" 'git pull --ff-only origin main' "會直接改動 main 的歷史"
 expect allow "放棄 cherry-pick 不受限制"                       'git cherry-pick --abort'
 expect allow "同一行先開新分支再提交，放行"                    'git switch -c feat/y && git commit -m "x"'
 expect allow "無關的指令放行"                                  'ls -la'
@@ -241,6 +242,9 @@ expect ask   "前面用環境變數設定推送目的地"                    "GI
 git config remote.origin.push refs/heads/feat/x:refs/heads/main
 expect ask   "版本庫的設定檔裡有 remote.origin.push 時，標準寫法也要確認" 'git push origin feat/x' "設定了 remote.origin.push"
 git config --unset remote.origin.push
+git config remote.upstream.push refs/heads/feat/x:refs/heads/main
+expect ask   "遠端不叫 origin 時，它的 remote.<遠端>.push 一樣要確認"     'git push upstream feat/x' "設定了 remote.upstream.push"
+git config --unset remote.upstream.push
 # push.default 是 upstream（舊名 tracking），而且分支設了上游時，git push origin feat/x 會推到 feat/x 的上游。
 git config branch.feat/x.remote origin; git config branch.feat/x.merge refs/heads/main
 expect allow "分支的上游是 main，但 push.default 沒設成 upstream，放行"    'git push origin feat/x'

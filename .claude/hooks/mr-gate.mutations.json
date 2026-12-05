@@ -858,6 +858,24 @@
           "false"
         ]
       ]
+    },
+    {
+      "name": "remote.<遠端>.push 寫死只查 origin",
+      "replace": [
+        [
+          "git config --get-all \"remote.${remote}.push\"",
+          "git config --get-all \"remote.origin.push\""
+        ]
+      ]
+    },
+    {
+      "name": "在主分支上 pull 不用確認",
+      "replace": [
+        [
+          "(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)",
+          "(cherry-pick|revert|rebase|am|reset[[:space:]]+--hard)"
+        ]
+      ]
     }
   ]
 }
