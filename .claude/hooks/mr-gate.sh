@@ -120,13 +120,23 @@ ask() {
 CMD=""
 has() { printf '%s\n' "$CMD" | grep -Eq -- "$1"; }
 
-# 推送的標準寫法：push 後面只有「[-u] <遠端> <分支>」，那個分支是已存在的本機分支，而且不是主分支。
-# 遠端的位置不能是選項（以連字號開頭）。分支是否存在直接問 git，不靠名字的樣子猜。
-routine_push() {
-  local name
-  printf '%s\n' "$1" | grep -Eq -- '^((-u|--set-upstream)[[:space:]]+)?[A-Za-z0-9][A-Za-z0-9._-]*[[:space:]]+[A-Za-z0-9._/-]+$' || return 1
-  name=${1##*[[:space:]]}
-  [ "$name" != "$MAIN_BRANCH" ] && git show-ref --verify -q "refs/heads/${name}"
+# 標準寫法的推送：一個完整的指令，只有「git push [-u] <遠端> <分支>」，後面最多接 2>&1。
+#   - 前面是指令的開頭：整條指令的開頭，或接在 ; && || | ( 換行之後，而且這些符號沒有被反斜線跳脫、
+#     也不是 >| 這種重導向的一部分。git 前面不能有別的字：環境變數可以改掉 git 的設定。
+#   - git 與 push 之間什麼都沒有：-c、-C 這類全域選項可以改掉推送的目的地或換一個版本庫。
+#   - 各段之間只能是空格或定位字元。換行在 shell 裡是指令的分隔，不是空白。
+#   - 遠端只能是名字，不能是網址、路徑或選項。分支的第一個字不能是連字號：git 會把 -f 當成選項。
+#   - 分支後面緊接著指令的結尾：行尾，或 ; && || | )。其他東西（例如 &> 之後的 --force）一概不認。
+# 群組：1 前面的文字，2 指令開頭的符號，7 遠端，8 分支，10 指令結尾的符號。
+NL='
+'
+ROUTINE_PUSH='^(.*)(^|(^|[^\\>])(;|&&|[|]|[(]|'"$NL"'))[[:blank:]]*git[[:blank:]]+push[[:blank:]]+((-u|--set-upstream)[[:blank:]]+)?([A-Za-z0-9][A-Za-z0-9._-]*)[[:blank:]]+([A-Za-z0-9_][A-Za-z0-9._/-]*)([[:blank:]]+2>&1)?[[:blank:]]*($|[;)'"$NL"']|&&|[|])'
+# [^\\>] 代表「不是反斜線，也不是 >」。反斜線寫兩次，不論方括號裡的反斜線被當成一般字元還是跳脫字元，意思都一樣。
+
+# 標準寫法裡的分支必須是已存在的本機分支，而且不是主分支。用 for-each-ref 比對完整的名字：
+# 在不分大小寫的檔案系統上，show-ref 會把 MAIN、Feat/X 當成 main、feat/x。
+routine_branch() {  # routine_branch <分支>
+  [ "$1" != "$MAIN_BRANCH" ] && [ "$(git for-each-ref --format='%(refname)' "refs/heads/$1")" = "refs/heads/$1" ]
 }
 
 hook() {
@@ -204,27 +214,36 @@ hook() {
   # 推送：只放行一種標準寫法，其餘一律要使用者確認。
   # 要判斷一次推送會不會動到遠端的主分支、會不會改寫遠端的歷史，得知道 git 怎麼解讀參數，
   # 而寫法列舉不完。所以反過來做：只認得「git push [-u] <遠端> <已存在的本機功能分支>」，
-  # 認不得的就問。一行裡有好幾次推送時，每一次都要是標準寫法。
+  # 認不得的就問。
   #
-  # P：怎樣算「一次推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
+  # 檢查的是整條指令，不是其中一段：先找出完整的標準寫法（見 ROUTINE_PUSH），逐一確認分支，
+  # 再把它從指令裡拿掉。拿掉之後，剩下的文字裡只要還看得到推送，就要確認。
+  # 夾在別處的選項、前面的環境變數、後面多出的參數，都會留在剩下的文字裡被看到。
+  #
+  # P：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
   # git 前面是什麼都可以（環境變數、then、time、引號），git 與 push 之間可以有全域選項。
   # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送。
   local P="(^|[^[:alnum:]_.-])git([[:space:]]+(-[cC][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push([[:space:]][^;&|)]*)?"
-  local seg args
-  while IFS= read -r seg; do
-    [ -n "$seg" ] || continue
-    # 取出 push 後面的參數，並去掉結尾的輸出重導向（例如 2>&1 被切斷之後剩下的 2>）。
-    args=$(printf '%s\n' "$seg" | sed -E -e 's/^.*[[:space:]]push([[:space:]]+|$)//' \
-           -e 's/[[:space:]]+[0-9]*[<>].*$//' -e 's/[[:space:]]+$//')
-    routine_push "$args" && continue
-    if [ "$effective" = "$MAIN_BRANCH" ] || [ "${args##*[[:space:]]}" = "$MAIN_BRANCH" ]; then
-      ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
-    fi
-    ask "這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 ${MAIN_BRANCH}，或改寫遠端的歷史，需要你本人確認。"
-  done <<EOF
-$(printf '%s\n' "$CMD" | grep -oE -- "$P")
-EOF
-  exit 0
+  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「push」是同一個指令。
+  local rest=${CMD//"\\$NL"/} m pre lead remote name term bad=""
+  while [[ $rest =~ $ROUTINE_PUSH ]]; do
+    m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}; lead=${BASH_REMATCH[2]}
+    remote=${BASH_REMATCH[7]}; name=${BASH_REMATCH[8]}; term=${BASH_REMATCH[10]}
+    routine_branch "$name" || { bad=${m#"$pre"}; break; }
+    # remote.<遠端>.push 會讓 git push <遠端> <分支> 推到設定裡寫的分支，包括主分支。
+    [ -z "$(git config --get-all "remote.${remote}.push")" ] \
+      || ask "遠端 ${remote} 設定了 remote.${remote}.push，這次推送可能落在別的分支（包括 ${MAIN_BRANCH}），需要你本人確認。"
+    # 在比對到的位置原地換掉，前後的文字原封不動。不能用「換掉第一個長得一樣的字串」：
+    # 同樣的字可能更早出現在另一個指令裡，換錯地方會把那個指令後面的參數藏起來。
+    rest="${pre}${lead} :${term}${rest#"$m"}"
+  done
+  [ -n "$bad" ] || bad=$(printf '%s\n' "$rest" | grep -oE -- "$P" | head -n 1)
+  [ -n "$bad" ] || exit 0
+  if [ "$effective" = "$MAIN_BRANCH" ] \
+     || printf '%s\n' "$bad" | grep -Eq -- "[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\$)"; then
+    ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
+  fi
+  ask "這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 ${MAIN_BRANCH}，或改寫遠端的歷史，需要你本人確認。"
 }
 
 # ------------------------------------------------------------ evidence 模式

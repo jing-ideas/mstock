@@ -220,9 +220,51 @@ expect ask   "前面加上 time 的推送"                            'time git 
 expect ask   "git 與 push 之間有全域選項"                      'git --no-pager push origin main' "$tomain"
 expect ask   "包在引號裡交給另一個 shell 執行的推送"           "bash -c 'git push origin main'" "$odd"
 expect ask   "提交訊息裡提到 git push 會多問一次，寧可多問"    'git commit -m "說明 git push 的規則"' "$odd"
-expect allow "前面帶環境變數的標準寫法，放行"                  'HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/x'
 expect allow "git stash push 不是推送，放行"                   'git stash push -m 暫存'
 expect allow "在紀錄裡搜尋 push 這個字不是推送，放行"          'git log --grep push'
+# 標準寫法必須是一個完整的指令。只檢查其中一段的話，夾在前後的東西會被漏看。
+# 前七個是安全審查找到的：關卡曾經只看到第一個重導向為止，或從最後一個 push 開始看。
+expect ask   "重導向後面接著強制推送的選項"                    'git push origin feat/x 2>&1 --force' "$odd"
+expect ask   "重導向後面接著有條件的強制推送，再接管線"        'git push origin feat/x 2>&1 --force-with-lease | tail -3' "$odd"
+expect ask   "&> 重導向後面接著強制推送的選項"                 'git push origin feat/x &>/dev/null --force' "$odd"
+expect ask   "重導向後面又點名 main"                           'git push origin feat/x >/dev/null main' "$tomain"
+expect ask   "重導向後面接著推到遠端 main 的寫法"              'git push origin feat/x 2>&1 feat/x:main' "$odd"
+expect ask   "選項的值剛好是 push 這個字"                      'git push -f -o push origin feat/x' "$odd"
+expect ask   "重導向後面接著加號參照"                          'git push origin feat/x 2>/dev/null +main' "$odd"
+# git 的設定可以改掉推送的目的地：remote.origin.push 會讓 git push origin feat/x 推到 main。
+# 設定可以寫在 git 與 push 之間、寫在前面的環境變數裡，或寫在版本庫的設定檔裡。
+cfg='remote.origin.push=refs/heads/feat/x:refs/heads/main'
+expect ask   "git 與 push 之間用 -c 設定推送目的地"            "git -c $cfg push origin feat/x" "$odd"
+expect ask   "前面用環境變數設定推送目的地"                    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/x:refs/heads/main git push origin feat/x" "$odd"
+git config remote.origin.push refs/heads/feat/x:refs/heads/main
+expect ask   "版本庫的設定檔裡有 remote.origin.push 時，標準寫法也要確認" 'git push origin feat/x' "設定了 remote.origin.push"
+git config --unset remote.origin.push
+# 換行在 shell 裡是指令的分隔，不是空白：下面第一條其實是兩個指令，git push origin 會照設定推送目前的分支。
+# 被反斜線跳脫的換行則會被 shell 接起來，前後是同一個指令。
+NL=$'\n'
+expect ask   "遠端與分支之間換行"                              "git push origin${NL}feat/x" "$odd"
+expect ask   "git 與 push 之間是跳脫的換行"                    "git \\${NL}push origin main" "$tomain"
+expect ask   "跳脫的換行把全域選項接到推送前面"                "git -c $cfg \\${NL}push origin feat/x" "$odd"
+expect ask   "跳脫的換行把環境變數接到標準寫法前面"            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/x:refs/heads/main \\${NL}git push origin feat/x" "$odd"
+# 被反斜線跳脫的分號、>& 與 >| 重導向都不是指令的開頭：後面的 git push 其實是前一個指令的參數。
+expect ask   "標準寫法接在跳脫的分號後面"                      "git -c $cfg \\; git push origin feat/x" "$odd"
+expect ask   "標準寫法接在 >& 重導向後面"                      "git -c $cfg >&git push origin feat/x" "$odd"
+expect ask   "標準寫法接在 >| 重導向後面"                      "git -c $cfg >|git push origin feat/x" "$odd"
+# 分支是否存在要比對完整的名字。macOS 的檔案系統不分大小寫，show-ref 會把 Feat/X 當成 feat/x。
+expect ask   "分支名稱只是大小寫不同"                          'git push origin Feat/X' "$odd"
+expect ask   "主分支名稱只是大小寫不同"                        'git push origin MAIN' "$odd"
+expect ask   "分支名稱只寫了前半段"                            'git push origin feat' "$odd"
+# git update-ref 建得出名字以連字號開頭的分支，但 git push 會把 -f 當成強制推送的選項。
+git update-ref refs/heads/-f HEAD
+expect ask   "分支名稱以連字號開頭，即使真的有這個分支"        'git push origin -f' "$odd"
+git update-ref -d refs/heads/-f
+# 標準寫法拿掉之後，前面那個推送多出來的參數必須還留在原處被看到。
+# 比對到的文字包含指令開頭符號的前一個字，所以兩處的分號前面都要是 e（done; 與 --force;）才會一字不差。
+expect ask   "前一個推送的開頭與後一個標準寫法一字不差"        'echo done; git push origin feat/x 2>&1 --force; git push origin feat/x' "$odd"
+expect allow "一行裡推送兩個功能分支，逐一檢查後放行"          'git push origin feat/x && git push origin feat/main-page'
+expect allow "接在分號後面的標準寫法，放行"                    'git status; git push -u origin feat/x'
+expect allow "寫在括號裡的標準寫法，放行"                      '(git push -u origin feat/x)'
+expect allow "標準寫法的前後各有一行別的指令，放行"            "echo 開始${NL}git push -u origin feat/x${NL}echo 完成"
 
 # --- 未蓋章時的合併與提 MR
 expect deny  "未蓋章不能提 MR"                                 'gh pr create --fill' "尚未完成自審"

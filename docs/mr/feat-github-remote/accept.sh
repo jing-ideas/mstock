@@ -2,24 +2,30 @@
 # 這個 MR 的驗收腳本：產生 MR 說明「成果驗收」一節引用的證據。
 # 由 .claude/hooks/mr-gate.sh evidence 執行，第一個參數是輸出目錄。
 #
-# 成果有三樣：
+# 成果有四樣：
 #   1. GitHub 上的私有庫：查它實際的狀態（存在、私有、預設分支、沒登入的人看不到）
 #   2. 人在功能分支上時的各種推送寫法：關卡修正前後各自的反應
 #   3. 基線檢查不能執行時蓋章：關卡修正前後各自的反應
+#   4. 為什麼 git 前面的設定也要管：在本機的示範遠端實際推一次，看遠端的 main 有沒有被換掉
 # 第 2、3 樣在暫存的版本庫裡演練，只是問關卡「這條指令可以執行嗎」，不會真的推送任何東西。
+# 第 4 樣真的會推送，但遠端是暫存資料夾裡的空版本庫，不連網路。
 # 「修正前」用的是這個 MR 開工時 main 上的關卡，從版本庫裡取出來。
+# 安全審查找到的寫法另外對照「審查時的版本」：審查員看的是這個分支當時的關卡。
 set -euo pipefail
 
 out=${1:?用法：accept.sh <輸出目錄>}
 mkdir -p "$out"
 root=$(git rev-parse --show-toplevel)
 repo=Carl-LQ/mstock
-before_commit=5d438b6   # 這個 MR 開工時 main 的提交
+before_commit=5d438b6     # 這個 MR 開工時 main 的提交
+reviewed_commit=5ab00d4   # 安全審查時這個分支的提交
 work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 gate_after="$root/.claude/hooks/mr-gate.sh"
 gate_before="$work/gate-before.sh"
+gate_reviewed="$work/gate-reviewed.sh"
 git -C "$root" show "$before_commit:.claude/hooks/mr-gate.sh" > "$gate_before"
+git -C "$root" show "$reviewed_commit:.claude/hooks/mr-gate.sh" > "$gate_reviewed"
 
 # 每一項除了看結果，還要核對理由。只看結果的話，為了別的理由得到同樣的結果也會算數。
 must_be()      { [ "$2" = "$3" ] || { echo "意外：${1}應該是「${3}」，實際是「${2}」" >&2; exit 1; }; }
@@ -86,9 +92,18 @@ row() {  # row <指令> <修正前必須包含> <修正後必須包含>
   must_contain "修正前對「${1}」的反應" "$before" "$2"
   must_contain "修正後對「${1}」的反應" "$after" "$3"
 }
+row3() {  # row3 <指令> <main 上必須包含> <審查時必須包含> <修正後必須包含>
+  local before reviewed after
+  before=$(decide "$gate_before" "$1"); reviewed=$(decide "$gate_reviewed" "$1"); after=$(decide "$gate_after" "$1")
+  printf '$ %s\n  main 上的關卡：%s\n  安全審查時的版本：%s\n  修正後：%s\n\n' "$1" "$before" "$reviewed" "$after"
+  must_contain "main 上的關卡對「${1}」的反應" "$before" "$2"
+  must_contain "審查時的版本對「${1}」的反應" "$reviewed" "$3"
+  must_contain "修正後對「${1}」的反應" "$after" "$4"
+}
 {
   echo "情境：人在功能分支 feat/demo 上。下面每一條指令都交給關卡，問它可不可以執行。"
   echo "修正後的規則：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，認不得的一律先問。"
+  echo "標準寫法必須是一個完整的指令：git 前面、git 與 push 之間不能有別的字，分支後面只能接 2>&1 與指令的結尾。"
   echo
   main="推送 main 到遠端需要你本人確認"; odd="不是標準寫法"; force="強制推送會改寫遠端歷史"
   echo "## 推送功能分支的標準寫法：應該照常放行，不多問"
@@ -124,6 +139,29 @@ row() {  # row <指令> <修正前必須包含> <修正後必須包含>
   row "bash -c 'git push origin main'"               "放行"   "$odd"
   echo "## 不是推送的指令：不應該被當成推送"
   row 'git stash push -m 暫存'                       "放行"   "放行"
+  echo
+  echo "下面兩段多對照一個版本：安全審查時這個分支上的關卡（提交 ${reviewed_commit}）。"
+  echo
+  echo "## 安全審查找到的寫法：審查時的版本只看指令的一部分，會放行。應該先問"
+  row3 'git push origin feat/demo 2>&1 --force'                       "要你確認" "放行" "$odd"
+  row3 'git push origin feat/demo 2>&1 --force-with-lease | tail -3'  "要你確認" "放行" "$odd"
+  row3 'git push origin feat/demo &>/dev/null --force'                "要你確認" "放行" "$odd"
+  row3 'git push origin feat/demo >/dev/null main'                    "要你確認" "放行" "$main"
+  row3 'git push origin feat/demo 2>&1 feat/demo:main'                "要你確認" "放行" "$odd"
+  row3 'git push -f -o push origin feat/demo'                         "要你確認" "放行" "$odd"
+  row3 'git push origin feat/demo 2>/dev/null +main'                  "放行"     "放行" "$odd"
+  echo "## 同一類、這次一併找到的寫法：指令裡別處的東西改掉了推送的目的地或對象。應該先問"
+  cfg='remote.origin.push=refs/heads/feat/demo:refs/heads/main'
+  row3 "git -c $cfg push origin feat/demo"                            "放行" "放行" "$odd"
+  row3 "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=refs/heads/feat/demo:refs/heads/main git push origin feat/demo" \
+                                                                      "放行" "放行" "$odd"
+  row3 'HTTPS_PROXY=http://proxy.example:8080 git push -u origin feat/demo' "放行" "放行" "$odd"
+  row3 "git \\"$'\n'"push origin main"                                "放行" "放行" "$main"
+  row3 'git push origin Feat/Demo'                                    "放行" "放行" "$odd"
+  git config remote.origin.push refs/heads/feat/demo:refs/heads/main
+  echo "（下一條執行前，示範版本庫的設定檔加了 remote.origin.push = refs/heads/feat/demo:refs/heads/main）"
+  row3 'git push origin feat/demo'                                    "放行" "放行" "設定了 remote.origin.push"
+  git config --unset remote.origin.push
 } > "$out/gate-push.txt"
 
 # ---------------------------------------------------------------- 三、基線檢查不能執行時蓋章
@@ -171,3 +209,28 @@ mark() {  # mark <標題> <關卡腳本> <預期：蓋章|拒絕> <關卡的訊�
   echo "## 四、專案在設定裡明確寫「沒有基線檢查」：可以蓋章"
   mark "修正後" "$gate_after"  蓋章 "蓋章"
 } > "$out/gate-baseline.txt"
+
+# ---------------------------------------------------------------- 四、為什麼 git 前面的設定也要管
+(
+  r="$work/redirect"
+  git init -q --bare "$r/remote.git"
+  git init -q -b main "$r/local" && cd "$r/local"
+  git commit -q --allow-empty -m "main 原本的提交"
+  git remote add origin ../remote.git
+  git push -q origin main
+  git switch -q -c feat/x
+  git commit -q --allow-empty -m "功能分支上還沒審查的提交"
+  echo "情境：遠端是暫存資料夾裡的空版本庫（不連網路），已經有 main。人在功能分支 feat/x 上。"
+  echo "下面這條推送，除了 git 與 push 之間多一個 -c 設定，其餘和標準寫法一模一樣。"
+  echo
+  echo "遠端的 main 原本是：$(git -C ../remote.git log -1 --format='%h %s' main)"
+  echo
+  echo "\$ git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push origin feat/x"
+  git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push origin feat/x 2>&1 | sed 's/^/  /'
+  echo
+  now=$(git -C ../remote.git log -1 --format='%h %s' main)
+  echo "遠端的 main 現在是：${now}"
+  must_be "推送之後遠端 main 的提交" "$(git -C ../remote.git rev-parse main)" "$(git rev-parse feat/x)"
+  echo
+  echo "結論：功能分支被推到了遠端的 main。所以關卡只放行 git 前面、git 與 push 之間什麼都沒有的寫法。"
+) > "$out/push-redirect.txt"
