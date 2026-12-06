@@ -97,3 +97,18 @@ def test_ctrl_c_closes_quietly_in_chinese(launched):
     assert result.exit_code == 0
     assert "看板已關閉" in result.output
     assert "Aborted" not in result.output
+
+
+def test_serve_disables_the_external_ip_lookup_before_starting_streamlit(monkeypatch):
+    """看板由 serve 啟動：Streamlit 開始之前，查對外 IP 的功能就已經換成「查不到」。"""
+    from streamlit import net_util
+    from streamlit.web import cli as streamlit_cli
+
+    from stockwatch.dashboard import serve
+
+    seen = {}
+    monkeypatch.setattr(net_util, "get_external_ip", lambda: "203.0.113.9")
+    monkeypatch.setattr(streamlit_cli, "main", lambda: seen.setdefault("ip", net_util.get_external_ip()))
+    monkeypatch.setattr("sys.argv", ["serve", "run", "app.py"])
+    serve.main()
+    assert seen["ip"] is None
