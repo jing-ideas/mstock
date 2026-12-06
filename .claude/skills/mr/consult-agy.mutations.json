@@ -1,0 +1,332 @@
+{
+  "說明": "consult-agy.sh 的反向檢查清單。腳本新增或修改檢查時，同步在這裡加一項（一項只弄壞一處）。",
+  "source": ".claude/skills/mr/consult-agy.sh",
+  "copy": [
+    ".claude/skills/mr/consult-agy.test.sh"
+  ],
+  "test": [
+    "env",
+    "CONSULT_AGY_TEST_FAIL_FAST=1",
+    "bash",
+    ".claude/skills/mr/consult-agy.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 4,
+  "mutations": [
+    {
+      "name": "拿掉 --mode plan（唯讀模式）",
+      "replace": [
+        [
+          "--model \"$model\" --mode plan --output-format stream-json",
+          "--model \"$model\" --output-format stream-json"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查 denied_actions",
+      "replace": [
+        [
+          "denied = result.get(\"denied_actions\")",
+          "denied = None"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查 status",
+      "replace": [
+        [
+          "if status != \"SUCCESS\":",
+          "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查回覆是否為空",
+      "replace": [
+        [
+          "if not isinstance(response, str) or not response.strip():",
+          "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查 agy 的結束碼",
+      "replace": [
+        [
+          "if [ \"$agy_code\" -ne 0 ]; then",
+          "if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "改成複製整個工作區，不用 git archive",
+      "replace": [
+        [
+          "git -C \"$root\" archive HEAD | tar -x -C \"$tree\"",
+          "cp -R \"$root/.\" \"$tree\""
+        ]
+      ]
+    },
+    {
+      "name": "不刪暫存資料夾",
+      "replace": [
+        [
+          "cleanup() { [ -z \"$work\" ] || rm -rf \"$work\"; }",
+          "cleanup() { :; }"
+        ]
+      ]
+    },
+    {
+      "name": "AGY_MODEL 空的也放行",
+      "replace": [
+        [
+          "  *) die \"${conf} 沒有設定 AGY_MODEL，或它是空的、開頭不是英數字。\" ;;",
+          "  *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "回覆只有空白也放行",
+      "replace": [
+        [
+          "or not response.strip():",
+          "or not response:"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查有沒有 result 事件",
+      "replace": [
+        [
+          "if not seen_result:",
+          "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "找不到 agy 時安靜略過",
+      "replace": [
+        [
+          "command -v agy >/dev/null 2>&1 || die \"找不到 agy，PATH 上沒有這個指令。\"",
+          "command -v agy >/dev/null 2>&1 || true"
+        ]
+      ]
+    },
+    {
+      "name": "不在版本庫裡也放行",
+      "replace": [
+        [
+          "root=$(git rev-parse --show-toplevel 2>/dev/null) || die \"這裡不在 git 版本庫裡，沒有可以匯出的已提交檔案。\"",
+          "root=$(git rev-parse --show-toplevel 2>/dev/null) || root=."
+        ]
+      ]
+    },
+    {
+      "name": "拿掉 --output-format stream-json",
+      "replace": [
+        [
+          " --output-format stream-json \\\n",
+          " \\\n"
+        ]
+      ]
+    },
+    {
+      "name": "模型不用設定檔的 AGY_MODEL",
+      "replace": [
+        [
+          "--model \"$model\" --mode plan",
+          "--model \"gemini-4-neon-xhigh\" --mode plan"
+        ]
+      ]
+    },
+    {
+      "name": "拿掉 --print-timeout",
+      "replace": [
+        [
+          " \\\n    --print-timeout \"${agy_timeout}s\" )",
+          " )"
+        ]
+      ]
+    },
+    {
+      "name": "時限預設值改掉",
+      "replace": [
+        [
+          "agy_timeout=${AGY_TIMEOUT:-1800}",
+          "agy_timeout=${AGY_TIMEOUT:-60}"
+        ]
+      ]
+    },
+    {
+      "name": "不驗證 AGY_TIMEOUT",
+      "replace": [
+        [
+          "  ''|*[!0-9]*|0|0[0-9]*) die \"AGY_TIMEOUT 要是正整數（秒），現在是「${agy_timeout}」。\" ;;",
+          "  *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "環境變數裡的 AGY_MODEL 也算數",
+      "replace": [
+        [
+          "model=$( unset AGY_MODEL; . \"$conf\"",
+          "model=$( . \"$conf\""
+        ]
+      ]
+    },
+    {
+      "name": "提示不加工具限制",
+      "replace": [
+        [
+          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\"",
+          "prompt=\"${prompt}\""
+        ]
+      ]
+    },
+    {
+      "name": "補充說明檔不附上",
+      "replace": [
+        [
+          "prompt=\"${prompt}\"$'\\n\\n'\"補充說明：\"$'\\n'\"$(cat \"$extra_file\")\"",
+          "prompt=\"${prompt}\""
+        ]
+      ]
+    },
+    {
+      "name": "匯出的不是目前的 HEAD",
+      "replace": [
+        [
+          "git -C \"$root\" archive HEAD |",
+          "git -C \"$root\" archive HEAD~1 |"
+        ]
+      ]
+    },
+    {
+      "name": "agy 在版本庫本身執行，不是在匯出的資料夾",
+      "replace": [
+        [
+          "( cd \"$tree\" && NO_PROXY=",
+          "( cd \"$root\" && NO_PROXY="
+        ]
+      ]
+    },
+    {
+      "name": "review 的基準不驗證",
+      "replace": [
+        [
+          "base_sha=$(git -C \"$root\" rev-parse --verify --quiet \"${base}^{commit}\" 2>/dev/null) \\\n    || die \"基準「${base}」不是有效的提交。\"",
+          "base_sha=$base"
+        ]
+      ]
+    },
+    {
+      "name": "review 的基準不必是 HEAD 的祖先",
+      "replace": [
+        [
+          "git -C \"$root\" merge-base --is-ancestor \"$base_sha\" HEAD \\\n    || die \"基準「${base}」不是目前 HEAD 的祖先，兩者之間的差異不是一段提交範圍。\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "review 沒有差異也照審",
+      "replace": [
+        [
+          "[ -s \"$tree/REVIEW-DIFF.patch\" ] || die \"基準「${base}」與 HEAD 之間沒有任何差異，沒有東西可審。\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "review 的差異範圍只取最後一個提交",
+      "replace": [
+        [
+          "\"${base_sha}..HEAD\" --",
+          "\"HEAD~1..HEAD\" --"
+        ]
+      ]
+    },
+    {
+      "name": "失敗時留下舊的輸出檔",
+      "replace": [
+        [
+          "rm -f \"$outfile\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "輸出檔可以就是提示檔",
+      "replace": [
+        [
+          "[ ! \"$outfile\" -ef \"$prompt_file\" ] || die \"輸出檔不能就是提示檔，否則提示會被覆蓋：${outfile}\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "摘要把進行中的步驟也算進工具呼叫",
+      "replace": [
+        [
+          "step.get(\"state\") == \"DONE\"",
+          "step.get(\"state\") in (\"DONE\", \"ACTIVE\")"
+        ]
+      ]
+    },
+    {
+      "name": "摘要把出錯的步驟也算進工具呼叫",
+      "replace": [
+        [
+          "step.get(\"state\") == \"DONE\"",
+          "step.get(\"state\") in (\"DONE\", \"ERROR\")"
+        ]
+      ]
+    },
+    {
+      "name": "摘要把非工具的步驟也算進工具呼叫",
+      "replace": [
+        [
+          "step.get(\"step_type\") == \"tool\" and step.get(\"state\")",
+          "step.get(\"state\")"
+        ]
+      ]
+    },
+    {
+      "name": "摘要的讀檔次數把所有工具都算進去",
+      "replace": [
+        [
+          "if step.get(\"tool_name\") in READ_TOOLS:",
+          "if True:"
+        ]
+      ]
+    },
+    {
+      "name": "摘要的秒數不是 agy 回報的",
+      "replace": [
+        [
+          "duration = result.get(\"duration_seconds\")",
+          "duration = 0.0"
+        ]
+      ]
+    },
+    {
+      "name": "不補本機位址的 NO_PROXY",
+      "replace": [
+        [
+          "NO_PROXY=\"${NO_PROXY:+${NO_PROXY},}${no_proxy_local}\" agy -p",
+          "agy -p"
+        ]
+      ]
+    },
+    {
+      "name": "蓋掉環境裡原有的 NO_PROXY",
+      "replace": [
+        [
+          "NO_PROXY=\"${NO_PROXY:+${NO_PROXY},}${no_proxy_local}\" agy -p",
+          "NO_PROXY=\"${no_proxy_local}\" agy -p"
+        ]
+      ]
+    }
+  ]
+}
