@@ -51,7 +51,7 @@ open_stream() {  # open_stream <Host 標頭>：印出伺服器回應的第一行
 }
 {
   echo "看板的資料連線（WebSocket）用不同的主機名稱發起時，伺服器的回應："
-  echo "（101 是接受連線，403 是拒絕。連接埠每次啟動都不同，這裡寫成「連接埠」）"
+  echo "（101 是接受連線，403 是拒絕。主機名稱後面都接著看板的連接埠；連接埠每次啟動都不同，所以沒有印出來）"
   echo
   for host in 127.0.0.1 localhost evil.example; do
     said=$(open_stream "${host}:${port}")
