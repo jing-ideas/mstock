@@ -31,6 +31,9 @@ def render_home(data: DashboardData, stock_page: st.Page) -> None:
 
     st.subheader("觀察名單")
     stocks = data.stocks()
+    if not stocks:
+        st.warning("觀察名單是空的。")
+        return
     rows = []
     for stock in stocks:
         last = data.daily_bars(stock.symbol).iloc[-1]
@@ -55,18 +58,23 @@ def render_stock(data: DashboardData) -> None:
     """個股頁：一年日線圖與成交量。要看哪一檔由網址的 symbol 參數決定。"""
     names = {stock.symbol: stock.name for stock in data.stocks()}
     symbols = list(names)
-    symbol = st.query_params.get("symbol", symbols[0])
+    symbol = st.query_params.get("symbol", symbols[0] if symbols else "")
 
     st.title(f"{symbol} {names[symbol]}" if symbol in names else "個股")
     render_header(data)
+    if not symbols:
+        st.warning("觀察名單是空的。")
+        return
     if symbol not in names:
         st.error(f"觀察名單裡沒有代號 {symbol}。可以看的有：{'、'.join(symbols)}")
         return
 
+    # 選單一律顯示網址指定的那一檔。網址可能不是經由選單改的（例如按了上一頁），
+    # 選單若沿用上一次的選擇，就會和下面的圖對不上。
+    st.session_state["chosen_symbol"] = symbol
     st.selectbox(
         "換一檔股票",
         symbols,
-        index=symbols.index(symbol),
         format_func=lambda s: f"{s} {names[s]}",
         key="chosen_symbol",
         on_change=_follow_chosen_symbol,

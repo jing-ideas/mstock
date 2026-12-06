@@ -48,13 +48,20 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
     )
     fig.update_yaxes(title_text="價格（美元）", row=1, col=1)
     fig.update_yaxes(title_text="成交量（股）", row=2, col=1)
-    # 沒有資料的日子（週末與休市日）不留空白。日期寫成 2026-01，不用英文月份。
-    fig.update_xaxes(rangebreaks=[{"values": days_without_bars(bars)}], tickformat="%Y-%m")
+    # 沒有資料的日子（週末與休市日）不留空白。座標軸的日期寫成 2026-01，不用英文月份；
+    # 滑鼠移到 K 線上時顯示完整的日期，才知道是哪一天。
+    fig.update_xaxes(
+        rangebreaks=[{"values": days_without_bars(bars)}], tickformat="%Y-%m", hoverformat="%Y-%m-%d"
+    )
     return fig
 
 
 def days_without_bars(bars: pd.DataFrame) -> list[str]:
-    """第一根到最後一根之間，沒有日線的日子。直接看資料，不需要知道哪天休市。"""
-    have = set(bars["date"])
-    every_day = pd.date_range(bars["date"].iloc[0], bars["date"].iloc[-1], freq="D").date
+    """第一根到最後一根之間，沒有日線的日子。直接看資料，不需要知道哪天休市。
+
+    日期欄是日期或時間戳記都可以，一律先換成日期再比對。
+    """
+    days = pd.to_datetime(bars["date"]).dt.date
+    have = set(days)
+    every_day = pd.date_range(days.iloc[0], days.iloc[-1], freq="D").date
     return [day.isoformat() for day in every_day if day not in have]

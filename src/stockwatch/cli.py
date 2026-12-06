@@ -27,6 +27,7 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
 
     - 只綁本機（127.0.0.1），區域網路上的其他電腦連不到。
     - 關掉 Streamlit 的使用統計，看板不連到行情以外的主機。
+    - 關掉 Streamlit 第一次啟動時詢問電子郵件的提示：它會卡住啟動，填了還會把信箱送到外部。
     - 工具列只留最少的選項：拿掉連到 Streamlit 雲端服務的「Deploy」按鈕。
     - 不監看程式檔案的變動：使用者不改程式，也省掉 Streamlit 建議安裝監看套件的提示。
     """
@@ -43,6 +44,8 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
         "--server.headless",
         "false" if open_browser else "true",
         "--browser.gatherUsageStats",
+        "false",
+        "--server.showEmailPrompt",
         "false",
         "--client.toolbarMode",
         "minimal",
@@ -62,4 +65,12 @@ def dashboard(
         typer.echo("目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo", err=True)
         raise typer.Exit(code=2)
     env = {**os.environ, "STOCKWATCH_SOURCE": "demo"}
-    raise typer.Exit(code=subprocess.call(streamlit_command(port, open_browser), env=env))
+    process = subprocess.Popen(streamlit_command(port, open_browser), env=env)
+    try:
+        code = process.wait()
+    except KeyboardInterrupt:
+        # 按下 Ctrl+C 時 Streamlit 自己也會收到，讓它自己收尾，不要強制結束。
+        process.wait()
+        typer.echo("看板已關閉。")
+        code = 0
+    raise typer.Exit(code=code)

@@ -88,6 +88,56 @@ def test_switching_stock_in_the_menu_updates_page_and_url():
     assert at.query_params["symbol"] == "DEMC"
 
 
+def test_menu_follows_the_url_even_when_the_url_changed_elsewhere():
+    """網址不是經由選單改的（例如按了上一頁）時，選單也要跟著顯示網址指定的那一檔。"""
+    at = AppTest.from_function(stock_script)
+    at.query_params["symbol"] = "DEMA"
+    at.run()
+    at.selectbox[0].select("DEMC").run()
+    at.query_params["symbol"] = "DEMB"
+    at.run()
+    assert not at.exception
+    assert at.title[0].value == "DEMB 示範乙"
+    assert at.selectbox[0].value == "DEMB"
+    at.selectbox[0].select("DEMC").run()
+    assert at.title[0].value == "DEMC 示範丙", "選單要能再換回剛才選過的那一檔"
+
+
+def empty_home_script():
+    import streamlit as st
+
+    from stockwatch.dashboard.pages import render_home, render_stock
+    from stockwatch.demo import DemoData
+
+    class EmptyWatchlist(DemoData):
+        def stocks(self):
+            return []
+
+    def stock():
+        render_stock(EmptyWatchlist())
+
+    stock_page = st.Page(stock, title="個股", url_path="stock")
+    render_home(EmptyWatchlist(), stock_page)
+
+
+def empty_stock_script():
+    from stockwatch.dashboard.pages import render_stock
+    from stockwatch.demo import DemoData
+
+    class EmptyWatchlist(DemoData):
+        def stocks(self):
+            return []
+
+    render_stock(EmptyWatchlist())
+
+
+def test_empty_watchlist_says_so_instead_of_crashing():
+    for script in (empty_home_script, empty_stock_script):
+        at = AppTest.from_function(script).run()
+        assert not at.exception
+        assert at.warning[0].value == "觀察名單是空的。"
+
+
 def test_stock_page_unknown_symbol_says_so():
     at = AppTest.from_function(stock_script)
     at.query_params["symbol"] = "NOPE"

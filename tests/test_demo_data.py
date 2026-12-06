@@ -62,6 +62,15 @@ def test_every_listed_symbol_has_bars():
 
 
 def test_network_is_blocked_during_tests():
-    """conftest.py 的連網封鎖確實生效：這個測試不應該真的連出去。"""
+    """conftest.py 的連網封鎖確實生效：每一條會連出去的路都被擋下，不會真的送出。"""
+    remote = ("192.0.2.1", 80)  # 文件專用的位址，不屬於任何真實的主機
     with socket.socket() as s, pytest.raises(RuntimeError, match="測試不得連網"):
-        s.connect(("192.0.2.1", 80))
+        s.connect(remote)
+    with socket.socket() as s, pytest.raises(RuntimeError, match="測試不得連網"):
+        s.connect_ex(remote)
+    with socket.socket(type=socket.SOCK_DGRAM) as s, pytest.raises(RuntimeError, match="測試不得連網"):
+        s.sendto(b"x", remote)
+    with socket.socket(type=socket.SOCK_DGRAM) as s, pytest.raises(RuntimeError, match="測試不得連網"):
+        s.sendmsg([b"x"], [], 0, remote)
+    with pytest.raises(RuntimeError, match="測試不得連網"):
+        socket.getaddrinfo("example.com", 443)

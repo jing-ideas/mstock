@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from demo_csv import bars_of
-from stockwatch.dashboard.charts import DOWN_COLOR, UP_COLOR, daily_chart
+from stockwatch.dashboard.charts import DOWN_COLOR, UP_COLOR, daily_chart, days_without_bars
 from stockwatch.demo import DemoData
 
 
@@ -39,6 +39,23 @@ def test_days_without_bars_are_skipped():
     first, last = date(2025, 12, 1), date(2026, 11, 27)
     weekends = [first + timedelta(days=n) for n in range((last - first).days + 1)]
     assert skipped == [d.isoformat() for d in weekends if d.weekday() >= 5]
+
+
+def test_hover_shows_the_full_date():
+    """座標軸只寫到月，滑鼠移到 K 線上時要看得到是哪一天。"""
+    fig = daily_chart(DemoData().daily_bars("DEMA"), "DEMA")
+    assert fig.layout.xaxis.tickformat == "%Y-%m"
+    assert fig.layout.xaxis.hoverformat == "%Y-%m-%d"
+
+
+def test_timestamp_dates_give_the_same_skipped_days():
+    """日期欄是時間戳記時，要跳過的日子和日期欄是日期時一樣，不會把每一天都跳過。"""
+    bars = DemoData().daily_bars("DEMA")
+    as_dates = days_without_bars(bars)
+    as_timestamps = days_without_bars(bars.assign(date=pd.to_datetime(bars["date"])))
+    assert as_timestamps == as_dates
+    calendar_days = (date(2026, 11, 27) - date(2025, 12, 1)).days + 1
+    assert len(as_dates) == calendar_days - len(bars)  # 其間的每一天，扣掉有日線的 260 天
 
 
 def test_a_holiday_is_skipped_too():

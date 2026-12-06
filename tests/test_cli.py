@@ -17,17 +17,29 @@ def option(cmd: list[str], name: str) -> str:
     return cmd[cmd.index(name) + 1]
 
 
-@pytest.fixture
-def launched(monkeypatch):
-    """攔下啟動 Streamlit 的那一步，記下它收到的指令與環境變數，不真的啟動。"""
-    seen = {}
+class FakeStreamlit:
+    """代替真的 Streamlit 行程：記下收到的指令與環境變數，不真的啟動。"""
 
-    def fake_call(cmd, env):
-        seen["cmd"], seen["env"] = cmd, env
+    started: dict = {}
+    interrupted = False  # True：模擬使用者在看板開著時按下 Ctrl+C
+
+    def __init__(self, cmd, env):
+        FakeStreamlit.started.update(cmd=cmd, env=env)
+        self.waits = 0
+
+    def wait(self):
+        self.waits += 1
+        if FakeStreamlit.interrupted and self.waits == 1:
+            raise KeyboardInterrupt
         return 0
 
-    monkeypatch.setattr(subprocess, "call", fake_call)
-    return seen
+
+@pytest.fixture
+def launched(monkeypatch):
+    """攔下啟動 Streamlit 的那一步，回傳它收到的指令與環境變數。"""
+    FakeStreamlit.started, FakeStreamlit.interrupted = {}, False
+    monkeypatch.setattr(subprocess, "Popen", FakeStreamlit)
+    return FakeStreamlit.started
 
 
 def test_streamlit_runs_the_dashboard_locally_without_telemetry():
@@ -37,7 +49,13 @@ def test_streamlit_runs_the_dashboard_locally_without_telemetry():
     assert option(cmd, "--server.port") == "8765"
     assert option(cmd, "--server.headless") == "true"
     assert option(cmd, "--browser.gatherUsageStats") == "false", "不得送使用統計到外部"
+    assert option(cmd, "--server.showEmailPrompt") == "false", "第一次啟動不得詢問電子郵件"
     assert option(cmd, "--client.toolbarMode") == "minimal"
+
+
+def test_no_email_prompt_even_when_opening_the_browser():
+    """會開瀏覽器時 Streamlit 不是無頭模式，詢問電子郵件的提示要另外關掉。"""
+    assert option(streamlit_command(8501, open_browser=True), "--server.showEmailPrompt") == "false"
 
 
 def test_streamlit_opens_the_browser_when_asked():
@@ -67,3 +85,11 @@ def test_dashboard_demo_passes_options_and_demo_source(launched):
 def test_dashboard_defaults_to_port_8501_and_browser(launched):
     runner.invoke(app, ["dashboard", "--demo"])
     assert launched["cmd"] == streamlit_command(8501, open_browser=True)
+
+
+def test_ctrl_c_closes_quietly_in_chinese(launched):
+    FakeStreamlit.interrupted = True
+    result = runner.invoke(app, ["dashboard", "--demo"])
+    assert result.exit_code == 0
+    assert "看板已關閉" in result.output
+    assert "Aborted" not in result.output
