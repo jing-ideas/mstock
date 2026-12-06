@@ -158,7 +158,17 @@ demo_shot "stock?symbol=DEMA" "$out/stock-dema.png" \
 
 # ---------------------------------------------------------------- 四、關掉看板
 # 像驗收腳本平常那樣結束看板（送出結束的訊號），Streamlit 要跟著結束，不能留在背景占著連接埠。
-serve_stop
+# 最多等 10 秒。還沒結束就強制結束並記為失敗：不設時限的話，看板不理會訊號時這裡會一直等下去。
+stopped=no
+kill "$SERVE_PID" 2>/dev/null || true
+for _ in $(seq 100); do
+  if ! kill -0 "$SERVE_PID" 2>/dev/null; then stopped=yes; break; fi
+  sleep 0.1
+done
+[ "$stopped" = yes ] || kill -9 "$SERVE_PID" 2>/dev/null || true
+wait "$SERVE_PID" 2>/dev/null || true
+SERVE_PID=""
+must_be "送出結束的訊號後，看板是否在 10 秒內結束" "$stopped" yes
 gone=no
 for _ in $(seq 50); do
   if ! curl -s --noproxy '*' -o /dev/null -m 1 "${DEMO_URL}_stcore/health"; then gone=yes; break; fi
@@ -170,7 +180,8 @@ must_be "看板執行時的紀錄裡的錯誤" "$problems" ""
 {
   echo
   echo "## 三、關掉看板之後不留下背景的 Streamlit"
-  echo "  送出結束的訊號之後，看板的連接埠不再回應：是"
+  echo "  送出結束的訊號之後，看板在 10 秒內結束：是"
+  echo "  看板的連接埠不再回應：是"
   echo
   echo "## 四、看板執行時的紀錄"
   echo "  從啟動到關掉，紀錄裡沒有 Traceback、Error、Exception（共 $(wc -l < "$work/server.log" | tr -d ' ') 行）"
