@@ -167,3 +167,50 @@ def test_app_without_source_tells_how_to_start(monkeypatch):
     at = AppTest.from_file(str(APP_PATH)).run()
     assert not at.exception
     assert "uv run stockwatch dashboard --demo" in at.error[0].value
+
+
+def no_bars_home_script():
+    import pandas as pd
+    import streamlit as st
+
+    from stockwatch.dashboard.pages import render_home
+    from stockwatch.demo import DemoData
+    from stockwatch.models import DAILY_BAR_COLUMNS
+
+    class NoBarsForDemb(DemoData):
+        def daily_bars(self, symbol):
+            if symbol == "DEMB":
+                return pd.DataFrame(columns=DAILY_BAR_COLUMNS)
+            return super().daily_bars(symbol)
+
+    stock_page = st.Page(lambda: None, title="個股", url_path="stock")
+    render_home(NoBarsForDemb(), stock_page)
+
+
+def no_bars_stock_script():
+    import pandas as pd
+
+    from stockwatch.dashboard.pages import render_stock
+    from stockwatch.demo import DemoData
+    from stockwatch.models import DAILY_BAR_COLUMNS
+
+    class NoBars(DemoData):
+        def daily_bars(self, symbol):
+            return pd.DataFrame(columns=DAILY_BAR_COLUMNS)
+
+    render_stock(NoBars())
+
+
+def test_stock_without_bars_says_so_instead_of_crashing():
+    at = AppTest.from_function(no_bars_home_script).run()
+    assert not at.exception
+    table = at.table[0].value
+    assert table.loc["DEMB", "最後收盤（美元）"] == "還沒有資料"
+    assert table.loc["DEMA", "最後收盤（美元）"] == bars_of("DEMA")[-1]["close"]
+
+    at = AppTest.from_function(no_bars_stock_script)
+    at.query_params["symbol"] = "DEMC"
+    at.run()
+    assert not at.exception
+    assert at.info[0].value == "DEMC 還沒有日線資料。"
+    assert not at.get("plotly_chart")

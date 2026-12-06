@@ -73,3 +73,21 @@ def test_a_holiday_is_skipped_too():
     )
     fig = daily_chart(bars, "TEST")
     assert list(fig.layout.xaxis.rangebreaks[0]["values"]) == ["2026-11-26"]
+
+
+def test_unsorted_bars_give_the_same_skipped_days():
+    """資料沒有依日期排好（例如新的在前面）時，要跳過的日子一樣。"""
+    bars = DemoData().daily_bars("DEMA")
+    newest_first = bars.iloc[::-1].reset_index(drop=True)
+    assert days_without_bars(newest_first) == days_without_bars(bars)
+
+
+def test_timestamps_with_time_of_day_are_drawn_as_dates():
+    """日期欄帶著幾點幾分（例如美東下午四點收盤）時，圖上一律只畫日期，跳過的日子才會整天對齊。"""
+    bars = DemoData().daily_bars("DEMA")
+    stamped = bars.assign(date=pd.to_datetime(bars["date"]) + pd.Timedelta(hours=16))
+    candle, volume = daily_chart(stamped, "DEMA").data
+    expected = [d.isoformat() for d in bars["date"]]
+    assert [pd.Timestamp(x).date().isoformat() for x in candle.x] == expected
+    assert all(pd.Timestamp(x) == pd.Timestamp(x).normalize() for x in candle.x), "不帶幾點幾分"
+    assert len(volume.x) == len(expected)
