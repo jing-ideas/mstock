@@ -50,11 +50,11 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
 
 @app.command()
 def dashboard(
-    demo: bool = typer.Option(False, "--demo", help="用示範資料（虛構）打開看板。目前只有示範資料。"),
+    demo: bool = typer.Option(False, "--demo", help="用示範資料（虛構）打開看板。"),
     port: int = typer.Option(8501, help="看板的連接埠。"),
     open_browser: bool = typer.Option(True, "--browser/--no-browser", help="是否自動打開瀏覽器。"),
 ) -> None:
-    """打開看板。"""
+    """打開看板。目前只有示範資料，要加 --demo。"""
     if not demo:
         typer.echo("目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo", err=True)
         raise typer.Exit(code=2)
