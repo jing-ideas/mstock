@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# 這個 MR 的驗收腳本：用示範資料啟動看板，拍首頁與個股頁，並存下指令的實際輸出。
+# 由 .claude/hooks/mr-gate.sh evidence 執行，第一個參數是輸出目錄。
+set -euo pipefail
+
+out=${1:?用法：accept.sh <輸出目錄>}
+mkdir -p "$out"
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
+
+. scripts/demo-dashboard.sh
+cleanup() { serve_stop; rm -rf "$work"; }
+trap cleanup EXIT
+
+must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}」" >&2; exit 1 ;; esac; }
+
+# ---------------------------------------------------------------- 一、指令
+{
+  echo "\$ uv run stockwatch --help"
+  help=$(uv run --quiet stockwatch --help 2>&1)
+  printf '%s\n\n' "$help"
+  must_contain "總說明" "$help" "dashboard"
+
+  echo "\$ uv run stockwatch dashboard --help"
+  dhelp=$(uv run --quiet stockwatch dashboard --help 2>&1)
+  printf '%s\n\n' "$dhelp"
+  must_contain "dashboard 的說明" "$dhelp" "--demo"
+
+  echo "\$ uv run stockwatch dashboard      （沒有加 --demo）"
+  rc=0; said=$(uv run --quiet stockwatch dashboard 2>&1) || rc=$?
+  printf '%s\n結束碼：%s\n' "$said" "$rc"
+  must_contain "沒加 --demo 時的訊息" "$said" "目前只有示範資料"
+  [ "$rc" -eq 2 ] || { echo "意外：沒加 --demo 時結束碼應該是 2，實際是 ${rc}" >&2; exit 1; }
+} > "$out/cli.txt"
+
+# ---------------------------------------------------------------- 二、看板
+demo_dashboard_start "$work/server.log"
+
+# 首頁：頁首的資料來源、觀察名單、DEMA 的最後收盤（與測試 test_home_shows_header_and_watchlist 對得上）
+demo_shot "" "$out/home.png" \
+  --expect-text "今日復盤" \
+  --expect-text "示範資料（虛構，不是真實行情）" \
+  --expect-text "資料最後日期：2026-11-27（五）" \
+  --expect-text "觀察名單" \
+  --expect-text "139.69"
+
+# 個股頁：用網址直接指定 DEMA，看到一年日線圖與成交量
+demo_shot "stock?symbol=DEMA" "$out/stock-dema.png" \
+  --expect-text "DEMA 示範甲" \
+  --expect-text "DEMA 日線（近一年）" \
+  --expect-text "成交量（股）"

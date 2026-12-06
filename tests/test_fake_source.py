@@ -1,0 +1,60 @@
+"""示範資料源：資料本身合理，而且讀出來的與檔案一致。"""
+
+from __future__ import annotations
+
+import socket
+from datetime import date
+
+import pytest
+
+from demo_csv import bars_of, rows
+from stockwatch.models import DAILY_BAR_COLUMNS
+from stockwatch.providers.fake import FakeSource
+
+SYMBOLS = ["DIDX", "DEMA", "DEMB", "DEMC"]
+
+
+def test_watchlist_order_and_names():
+    stocks = FakeSource().stocks()
+    assert [s.symbol for s in stocks] == SYMBOLS
+    assert [s.name for s in stocks] == ["示範大盤", "示範甲", "示範乙", "示範丙"]
+
+
+@pytest.mark.parametrize("symbol", SYMBOLS)
+def test_daily_bars_match_the_file(symbol):
+    bars = FakeSource().daily_bars(symbol)
+    expected = bars_of(symbol)
+    assert list(bars.columns) == DAILY_BAR_COLUMNS
+    assert len(bars) == len(expected) == 260
+    assert [d.isoformat() for d in bars["date"]] == [row["date"] for row in expected]
+    assert [f"{c:.2f}" for c in bars["close"]] == [row["close"] for row in expected]
+    assert list(bars["volume"]) == [int(row["volume"]) for row in expected]
+
+
+@pytest.mark.parametrize("symbol", SYMBOLS)
+def test_daily_bars_are_consistent(symbol):
+    bars = FakeSource().daily_bars(symbol)
+    assert not bars.isna().any().any()
+    days = list(bars["date"])
+    assert days == sorted(set(days)), "日期要由舊到新，而且不重複"
+    assert all(isinstance(d, date) and d.weekday() < 5 for d in days), "示範資料只有週一到週五"
+    assert (bars["low"] <= bars[["open", "close"]].min(axis=1)).all()
+    assert (bars["high"] >= bars[["open", "close"]].max(axis=1)).all()
+    assert (bars["volume"] > 0).all()
+
+
+def test_unknown_symbol_raises():
+    with pytest.raises(KeyError):
+        FakeSource().daily_bars("NOPE")
+
+
+def test_every_stock_has_bars():
+    listed = {row["symbol"] for row in rows("stocks.csv")}
+    in_bars = {row["symbol"] for row in rows("daily_bars.csv")}
+    assert listed == in_bars
+
+
+def test_network_is_blocked_during_tests():
+    """conftest.py 的連網封鎖確實生效：這個測試不應該真的連出去。"""
+    with socket.socket() as s, pytest.raises(RuntimeError, match="測試不得連網"):
+        s.connect(("192.0.2.1", 80))

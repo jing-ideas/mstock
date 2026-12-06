@@ -1,0 +1,62 @@
+"""指令列：stockwatch <指令>。"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import typer
+
+app = typer.Typer(help="美股盯盤與復盤看板。", no_args_is_help=True, add_completion=False)
+
+APP_PATH = Path(__file__).resolve().parent / "dashboard" / "app.py"
+
+
+@app.callback()
+def main() -> None:
+    """美股盯盤與復盤看板。"""
+
+
+def streamlit_command(port: int, open_browser: bool) -> list[str]:
+    """啟動看板的 Streamlit 指令。
+
+    - 只綁本機（127.0.0.1），區域網路上的其他電腦連不到。
+    - 關掉 Streamlit 的使用統計，看板不連到行情以外的主機。
+    - 工具列只留最少的選項：拿掉連到 Streamlit 雲端服務的「Deploy」按鈕。
+    - 不監看程式檔案的變動：使用者不改程式，也省掉 Streamlit 建議安裝監看套件的提示。
+    """
+    return [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(APP_PATH),
+        "--server.address",
+        "127.0.0.1",
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "false" if open_browser else "true",
+        "--browser.gatherUsageStats",
+        "false",
+        "--client.toolbarMode",
+        "minimal",
+        "--server.fileWatcherType",
+        "none",
+    ]
+
+
+@app.command()
+def dashboard(
+    demo: bool = typer.Option(False, "--demo", help="用示範資料（虛構）打開看板。目前只有示範資料。"),
+    port: int = typer.Option(8501, help="看板的連接埠。"),
+    open_browser: bool = typer.Option(True, "--browser/--no-browser", help="是否自動打開瀏覽器。"),
+) -> None:
+    """打開看板。"""
+    if not demo:
+        typer.echo("目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo", err=True)
+        raise typer.Exit(code=2)
+    env = {**os.environ, "STOCKWATCH_SOURCE": "demo"}
+    raise typer.Exit(code=subprocess.call(streamlit_command(port, open_browser), env=env))
