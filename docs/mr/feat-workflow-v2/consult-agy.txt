@@ -1,28 +1,62 @@
 ## 一、請 Gemini 出方案時，它看得到什麼
-示範版本庫裡有：已提交的 README.md、src/app.py；被忽略的 .env（假的金鑰）、data/holdings.csv（假的持倉）；還沒提交的 notes.txt。
-用一個假的 agy 代替 Gemini，記下它被放在哪裡、看得到哪些檔案。
+示範版本庫裡有：已提交的 README.md、src/app.py；被忽略的 .env（假的金鑰）、data/holdings.csv（假的持倉）；
+還沒提交的 notes.txt；README.md 在工作區裡另有一份還沒提交的修改。
+用一個假的 agy 代替 Gemini，記下它被放在哪裡、看得到哪些檔案、讀到的 README.md 是哪個版本。
 
 $ consult-agy.sh plan prompt.md plan.md
 agy 完成：模型 gemini-4-neon-xhigh，工具呼叫 1 次（讀檔 1 次），花了 3.0 秒；回覆 15 字，已寫入 <暫存資料夾>/plan.md
 結束碼：0
 
-Gemini 被放在版本庫以外的暫存資料夾（用完已刪除），那裡的檔案：
+Gemini 被放在版本庫以外的暫存資料夾（用完已刪除），那裡的檔案（沒有 .git）：
   .claude
   .claude/mr.conf
   .gitignore
   README.md
+  REVIEW.md
   src
   src/app.py
+它讀到的 README.md 是提交時的內容：# 示範專案
 以唯讀模式執行：--mode plan
 
-寫進 plan.md 的回覆：
+寫進 plan.md 的回覆（結尾記號 【回覆結束】 已拿掉）：
   示範方案：先做 A，再做 B。
 
-## 二、Gemini 的動作被擋下時
-假的 agy 回報：這一輪結束了，但它想執行終端機指令而被擋下，回覆只有一句開場白。
-
-$ consult-agy.sh plan prompt.md plan2.md
+## 二、結果不能用時
+情境：這一輪結束了，但 Gemini 想執行終端機指令而被擋下，回覆只有一句開場白。
+輸出檔 plan-denied.md 事先放了一份上一次的舊內容。
+$ consult-agy.sh plan prompt.md plan-denied.md
 錯誤：agy 有回應，但結果不能用：
   - 有動作被拒絕：Bash（command）。唯讀模式下 agy 碰到被擋的動作，這一輪會中斷，回覆不完整
+  - 回覆的最後一行不是「【回覆結束】」，可能到一半就被切斷了
 結束碼：1
-輸出檔 plan2.md：沒有寫出（失敗時不留下可能被誤當成回答的檔案）
+輸出檔 plan-denied.md：已不存在（舊內容先刪掉，失敗時也不寫出新的）
+
+情境：沒有任何動作被擋下，但回覆只有一句開場白，沒有結尾記號（回覆到一半被切斷）。
+輸出檔 plan-cut.md 事先放了一份上一次的舊內容。
+$ consult-agy.sh plan prompt.md plan-cut.md
+錯誤：agy 有回應，但結果不能用：
+  - 回覆的最後一行不是「【回覆結束】」，可能到一半就被切斷了
+結束碼：1
+輸出檔 plan-cut.md：已不存在（舊內容先刪掉，失敗時也不寫出新的）
+
+## 三、提示檔是版本庫裡沒提交的檔案時
+情境：不小心把示範版本庫裡被忽略的 .env 當成提示檔。它的內容會原樣送出，所以要擋下。
+$ consult-agy.sh plan .env plan-env.md
+錯誤：提示檔在 git 工作區裡，卻不是已追蹤的檔案（被忽略或沒追蹤的檔案可能放著金鑰），不送出：<暫存資料夾>/demo-repo/.env
+結束碼：1
+agy 沒有被呼叫。
+
+## 四、請 Gemini 審查一段提交
+情境：在功能分支上提交了一個修改，同一個提交也把 REVIEW.md 改寬鬆。審查時 Gemini 要拿 main 上的規則來看，
+而且只看這段提交的差異。
+$ consult-agy.sh review main review.md
+agy 完成：模型 gemini-4-neon-xhigh，工具呼叫 1 次（讀檔 1 次），花了 4.0 秒；回覆 34 字，已寫入 <暫存資料夾>/review.md
+結束碼：0
+Gemini 看到的差異（REVIEW-DIFF.patch）裡，與程式有關的兩行：
+  -print("hello")
+  +print("hello, world")
+它拿到的審查規則（_rules-from-main/REVIEW.md）：# 審查規則（main 上的版本）
+
+寫進 review.md 的回覆：
+  共 1 個發現：重要 1。
+  src/app.py:1 印出的字不對。
