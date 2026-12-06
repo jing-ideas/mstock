@@ -149,7 +149,18 @@ hook() {
     CMD=$input
   fi
   case "$CMD" in *git*|*gh*|*glab*) ;; *) exit 0 ;; esac
-  enter_repo "${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}" || exit 0
+
+  # 指令在哪個資料夾執行，就檢查那個資料夾的分支，所以先看 hook 輸入的 cwd。
+  # 不能先看 CLAUDE_PROJECT_DIR：桌面版的 worktree 對話，以及對話中途切換 worktree 之後，
+  # 它仍然指向主資料夾，只有 cwd 跟著指令走。先看它的話，會拿主資料夾的分支來判斷在 worktree
+  # 裡執行的指令：可能誤擋 worktree 裡的提交，也可能讓還沒蓋章的分支提出 MR。
+  # cwd 是空的、或不在任何版本庫裡，才退回 CLAUDE_PROJECT_DIR，最後才是這個行程自己的目錄。
+  # 前兩步都要先確定值不是空的：enter_repo 收到空字串時會改用 ${PWD}，等於跳過了後面的退路。
+  local started=$PWD
+  { [ -n "$cwd" ] && enter_repo "$cwd"; } \
+    || { [ -n "${CLAUDE_PROJECT_DIR:-}" ] && enter_repo "$CLAUDE_PROJECT_DIR"; } \
+    || enter_repo "$started" \
+    || exit 0
 
   # S：一個指令的開頭（行首，或接在 ; & | ( 之後）。
   # G：git（可帶路徑，例如 /usr/bin/git）加上可能的 -C、-c 選項。

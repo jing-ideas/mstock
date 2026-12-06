@@ -85,8 +85,24 @@ wait "$first"; code=$?
 out=$(cat first.log)
 expect_code "先開始的那一個不受影響，照常完成" 0
 
+# --- 不同位置的兩個版本庫，對同名的檔案同時做反向檢查：互不干擾（兩個 worktree 就是這樣）
+# 測試指令會停 2 秒，兩邊的執行時間因此一定重疊；兩個都要照常完成，不能有一個被擋下。
+mkdir -p "$tmp/repo2" && cp add.sh add.test.sh good.json "$tmp/repo2/" || exit 1
+git -C "$tmp/repo2" init -q -b main
+SLOW=2 python3 "$here/mutate.py" good.json > a.log 2>&1 &
+first=$!
+( cd "$tmp/repo2" && SLOW=2 python3 "$here/mutate.py" good.json > b.log 2>&1 ) &
+second=$!
+wait "$first"; code=$?; out=$(cat a.log)
+expect_code "另一個位置的版本庫同時對同名檔案反向檢查時，第一個照常完成" 0
+wait "$second"; code=$?; out=$(cat "$tmp/repo2/b.log")
+expect_code "另一個位置的版本庫同時對同名檔案反向檢查時，第二個也照常完成" 0
+expect_line "第二個真的做完了反向檢查，不是被擋下" "1 處改壞，測試抓到 1 處"
+if [ -z "$(ls "$TMPDIR")" ]; then ok; else out=$(ls "$TMPDIR"); bad "兩個反向檢查跑完之後還留著暫存副本"; fi
+
 # --- 上一次沒收乾淨留下的暫存位置，擁有者已經不在：直接接手
-base="$TMPDIR/$(python3 -c 'import hashlib; print("mutate-" + hashlib.sha1(b"add.sh").hexdigest()[:8])')"
+# 暫存位置由版本庫的位置與檔案名稱一起決定（見 mutate.py 的 scratch_base）。
+base="$TMPDIR/$(python3 -c 'import hashlib, pathlib; print("mutate-" + hashlib.sha1(f"{pathlib.Path.cwd().resolve()}:add.sh".encode()).hexdigest()[:8])')"
 mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"
 out=$(mutate good.json); code=$?
 expect_code "留下來的暫存位置沒有人在用時，直接接手" 0

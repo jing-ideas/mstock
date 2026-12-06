@@ -16,6 +16,7 @@ git config user.name test
 git config commit.gpgsign false
 
 pass=0; failed=0
+run_dir=$tmp/elsewhere; mkdir -p "$run_dir"   # 不在任何版本庫裡的資料夾，見 decide_at
 
 # 記下一項不符。反向檢查只需要知道「有沒有任何一項不符」，所以它執行這份測試時會設定
 # MR_GATE_TEST_FAIL_FAST=1，第一項不符就結束，不必把剩下的情境跑完。
@@ -25,10 +26,14 @@ mismatch() {  # mismatch <情境說明> <哪裡不符>
 }
 
 # 把一條指令包成 hook 會收到的 JSON，回傳 allow / deny / ask。關卡說的話留在 $tmp/said。
-decide() {
+# JSON 的 cwd、環境變數 CLAUDE_PROJECT_DIR 與關卡行程自己所在的資料夾可以分別指定：
+# 桌面版的 worktree 對話裡，三者可以各指向不同的地方（見 mr-gate.sh 的 hook 一節）。
+# 關卡行程所在的資料夾由 $run_dir 決定。預設是不在任何版本庫裡的 $tmp/elsewhere，
+# 這樣關卡若退回 ${PWD}，結果會與「找到版本庫」不同，測試才看得出來。
+decide_at() {  # decide_at <JSON 的 cwd> <CLAUDE_PROJECT_DIR> <指令>
   local out code
-  out=$(jq -cn --arg c "$1" --arg d "$repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-        | CLAUDE_PROJECT_DIR="$repo" bash "$gate" hook 2>"$tmp/said")
+  out=$(jq -cn --arg c "$3" --arg d "$1" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+        | (cd "$run_dir" && CLAUDE_PROJECT_DIR="$2" bash "$gate" hook 2>"$tmp/said"))
   code=$?
   printf '%s\n' "$out" >> "$tmp/said"
   if [ "$code" -eq 2 ]; then echo deny
@@ -38,15 +43,20 @@ decide() {
 }
 
 # 被擋下（deny）或要求確認（ask）的情境要指定理由，原因同下面的 expect_mode。
-expect() {  # expect <預期> <情境說明> <指令> [理由]
+expect_at() {  # expect_at <預期> <JSON 的 cwd> <CLAUDE_PROJECT_DIR> <情境說明> <指令> [理由]
   local got why=""
-  got=$(decide "$3")
+  got=$(decide_at "$2" "$3" "$5")
   if [ "$got" != "$1" ]; then why="預期 $1，實際 ${got}"
-  elif [ "$1" != allow ] && [ -z "${4:-}" ]; then why="這個情境沒有指定理由"
-  elif [ "$1" != allow ] && ! grep -qF -- "$4" "$tmp/said"; then why="結果是 $1，但理由不是「${4}」"
+  elif [ "$1" != allow ] && [ -z "${6:-}" ]; then why="這個情境沒有指定理由"
+  elif [ "$1" != allow ] && ! grep -qF -- "$6" "$tmp/said"; then why="結果是 $1，但理由不是「${6}」"
   fi
   if [ -z "$why" ]; then pass=$((pass + 1))
-  else mismatch "$2" "$why"; fi
+  else mismatch "$4" "$why"; fi
+}
+# 一般情境：JSON 的 cwd 與 CLAUDE_PROJECT_DIR 都是測試用的版本庫，關卡行程也在裡面。
+expect() {  # expect <預期> <情境說明> <指令> [理由]
+  local run_dir=$repo
+  expect_at "$1" "$repo" "$repo" "$2" "$3" "${4:-}"
 }
 
 # 被拒絕的情境一律要指定「理由」：關卡印出的訊息必須包含這段文字。
@@ -168,6 +178,33 @@ expect allow "同一行先開新分支再提交，放行"                    'gi
 expect allow "無關的指令放行"                                  'ls -la'
 expect allow "只是印出含有 git commit 的文字，放行"            'echo "git commit on main"'
 expect_evidence fail "在 main 上不能取得成果證據" "成果證據只用於功能分支"
+
+# --- 多個 worktree：關卡看指令所在的資料夾（hook 輸入的 cwd），不是 CLAUDE_PROJECT_DIR。
+# 桌面版的 worktree 對話，以及對話中途切換 worktree 之後，CLAUDE_PROJECT_DIR 仍指向主資料夾，
+# 只有 cwd 跟著指令走。這一節的主資料夾停在 main，連結的 worktree 在 feat/wt。
+# 關卡行程預設在 ${nogit}（不在任何版本庫裡），只有明確測 ${PWD} 時才換地方，見 decide_at。
+wt="$tmp/wt"; nogit=$run_dir
+git worktree add -q -b feat/wt "$wt" main
+expect_at allow "$wt" "$repo" "對話在主資料夾（main）啟動，指令在 worktree 裡提交，放行" 'git commit -m x'
+expect_at allow "$wt/scripts" "$repo" "指令在 worktree 的子資料夾裡執行，一樣看 worktree 的分支" 'git commit -m x'
+expect_at deny  "$wt" "$repo" "對話在主資料夾（main）啟動，worktree 的分支沒蓋章，不能提 MR" 'gh pr create --fill' "分支 feat/wt 尚未完成自審"
+# 在 worktree 裡走真正的蓋章流程。章放在 git 的共用位置，不在 worktree 自己的目錄裡。
+cd "$wt" || exit 1
+write_doc filled; mv docs/mr/feat-x.md docs/mr/feat-wt.md; commit "worktree 的 MR 說明"
+expect_mark ok "在 worktree 裡可以蓋章"
+cd "$repo" || exit 1
+expect_same "worktree 裡蓋的章放在主資料夾的 .git（各 worktree 共用）" \
+  "$(cat "$repo/.git/mr-gate/feat-wt" 2>/dev/null)" "$(git -C "$wt" rev-parse HEAD)"
+expect_at allow "$wt" "$repo" "在 worktree 裡蓋章之後，同一個 worktree 可以提 MR" 'gh pr create --fill'
+expect_at deny  "$repo" "$wt" "對話在 worktree 啟動，指令在主資料夾（main）提交，擋下" 'git commit -m x' "不要直接在 main 上提交"
+# cwd 找不到版本庫、或是空的，才退回 CLAUDE_PROJECT_DIR，最後才是行程自己所在的資料夾。
+expect_at deny  "$nogit" "$repo" "cwd 不在任何版本庫裡，退回 CLAUDE_PROJECT_DIR（主資料夾，main）" 'git commit -m x' "不要直接在 main 上提交"
+run_dir=$wt
+expect_at deny  "" "$repo" "cwd 是空的，改看 CLAUDE_PROJECT_DIR（主資料夾，main），不是行程所在的 worktree" 'git commit -m x' "不要直接在 main 上提交"
+expect_at allow "" "" "cwd 與 CLAUDE_PROJECT_DIR 都是空的，最後看行程所在的資料夾（worktree）" 'git commit -m x'
+run_dir=$repo
+expect_at deny  "" "" "cwd 與 CLAUDE_PROJECT_DIR 都是空的，最後看行程所在的資料夾（main）" 'git commit -m x' "不要直接在 main 上提交"
+run_dir=$nogit
 
 # --- 功能分支
 git switch -q -c feat/x

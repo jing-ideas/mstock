@@ -118,6 +118,15 @@
           "    except (OSError, ValueError):\n        return True\n    return True\n"
         ]
       ]
+    },
+    {
+      "name": "暫存位置的雜湊不含版本庫的位置",
+      "replace": [
+        [
+          "f\"{root.resolve()}:{spec['source']}\".encode(\"utf-8\")",
+          "spec[\"source\"].encode(\"utf-8\")"
+        ]
+      ]
     }
   ]
 }
