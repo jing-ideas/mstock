@@ -54,6 +54,11 @@ def test_home_shows_header_and_watchlist(demo_app):
         assert table.loc[row["symbol"], "最後收盤（美元）"] == last["close"]
         assert table.loc[row["symbol"], "日期"].startswith(last["date"])
     assert "DIDX" not in table.index, "大盤是比較基準，不在觀察名單上"
+    links = at.get("page_link")
+    listed = rows("stocks.csv")
+    assert [link.proto.label for link in links] == [f"{r['symbol']} {r['name']}" for r in listed]
+    assert [link.proto.query_string for link in links] == [f"symbol={r['symbol']}" for r in listed]
+    assert all(link.proto.page.endswith("stock") for link in links), "連結要通往個股頁"
 
 
 def test_stock_page_shows_the_chosen_stock():
@@ -67,7 +72,9 @@ def test_stock_page_shows_the_chosen_stock():
     candle = figure["data"][0]
     expected = bars_of("DEMB")
     assert len(candle["x"]) == len(expected)
-    assert [f"{c:.2f}" for c in decode(candle["close"])] == [row["close"] for row in expected]
+    for column in ("open", "high", "low", "close"):
+        drawn = decode(candle[column])
+        assert [f"{v:.2f}" for v in drawn] == [row[column] for row in expected], column
     assert figure["layout"]["title"]["text"] == "DEMB 日線（近一年）"
 
 

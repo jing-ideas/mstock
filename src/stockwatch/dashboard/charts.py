@@ -33,7 +33,7 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
         row=1,
         col=1,
     )
-    up = bars["close"] >= bars["open"]
+    up = candle_directions(bars)
     fig.add_trace(
         go.Bar(
             x=days,
@@ -59,6 +59,29 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
         rangebreaks=[{"values": days_without_bars(bars)}], tickformat="%Y-%m", hoverformat="%Y-%m-%d"
     )
     return fig
+
+
+def candle_directions(bars: pd.DataFrame) -> list[bool]:
+    """每一根 K 線算漲（True）還是跌，讓成交量的顏色和 K 線一致。
+
+    規則和 Plotly 畫 K 線時一樣：收盤高於開盤是漲，低於是跌。開盤等於收盤時，和前一天的收盤比；
+    也等於前一天的收盤時，沿用前一天的方向。第一根就開盤等於收盤時算漲。
+    bars 要依日期由舊到新排列。
+    """
+    directions: list[bool] = []
+    previous_close = None
+    for open_, close in zip(bars["open"], bars["close"], strict=True):
+        if close != open_:
+            up = close > open_
+        elif not directions:
+            up = True
+        elif close != previous_close:
+            up = close > previous_close
+        else:
+            up = directions[-1]
+        directions.append(up)
+        previous_close = close
+    return directions
 
 
 def trading_days(bars: pd.DataFrame) -> pd.Series:

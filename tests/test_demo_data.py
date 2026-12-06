@@ -30,7 +30,8 @@ def test_daily_bars_match_the_file(symbol):
     assert list(bars.columns) == DAILY_BAR_COLUMNS
     assert len(bars) == len(expected) == 260
     assert [d.isoformat() for d in bars["date"]] == [row["date"] for row in expected]
-    assert [f"{c:.2f}" for c in bars["close"]] == [row["close"] for row in expected]
+    for column in ("open", "high", "low", "close"):
+        assert [f"{v:.2f}" for v in bars[column]] == [row[column] for row in expected], column
     assert list(bars["volume"]) == [int(row["volume"]) for row in expected]
 
 

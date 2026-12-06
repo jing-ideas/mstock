@@ -7,7 +7,13 @@ from datetime import date, timedelta
 import pandas as pd
 
 from demo_csv import bars_of
-from stockwatch.dashboard.charts import DOWN_COLOR, UP_COLOR, daily_chart, days_without_bars
+from stockwatch.dashboard.charts import (
+    DOWN_COLOR,
+    UP_COLOR,
+    candle_directions,
+    daily_chart,
+    days_without_bars,
+)
 from stockwatch.demo import DemoData
 
 
@@ -17,7 +23,9 @@ def test_chart_draws_every_bar_of_the_year():
     expected = bars_of("DEMA")
     assert candle.type == "candlestick" and volume.type == "bar"
     assert len(candle.x) == len(volume.x) == len(expected)
-    assert [f"{c:.2f}" for c in candle.close] == [row["close"] for row in expected]
+    for column in ("open", "high", "low", "close"):
+        drawn = getattr(candle, column)
+        assert [f"{v:.2f}" for v in drawn] == [row[column] for row in expected], column
     assert list(volume.y) == [int(row["volume"]) for row in expected]
     assert fig.layout.title.text == "DEMA 日線（近一年）"
 
@@ -91,3 +99,23 @@ def test_timestamps_with_time_of_day_are_drawn_as_dates():
     assert [pd.Timestamp(x).date().isoformat() for x in candle.x] == expected
     assert all(pd.Timestamp(x) == pd.Timestamp(x).normalize() for x in candle.x), "不帶幾點幾分"
     assert len(volume.x) == len(expected)
+
+
+def test_flat_days_follow_the_same_rule_as_the_candles():
+    """開盤等於收盤的日子：和前一天的收盤比，相同時沿用前一天的方向。每一根都是手算的。"""
+    bars = pd.DataFrame(
+        {
+            "date": [date(2026, 11, d) for d in (16, 17, 18, 19, 20, 23)],
+            "open": [10.0, 11.0, 11.0, 10.0, 9.0, 12.0],
+            "close": [11.0, 11.0, 10.0, 10.0, 9.0, 12.0],
+            "high": [12.0] * 6,
+            "low": [8.0] * 6,
+            "volume": [100] * 6,
+        }
+    )
+    # 漲（收>開）、平盤且等於前收 11 → 沿用漲、跌（收<開）、平盤且等於前收 10 → 沿用跌、
+    # 平盤且低於前收 10 → 跌、平盤且高於前收 9 → 漲
+    expected = [True, True, False, False, False, True]
+    assert candle_directions(bars) == expected
+    volume = daily_chart(bars, "TEST").data[1]
+    assert list(volume.marker.color) == [UP_COLOR if up else DOWN_COLOR for up in expected]
