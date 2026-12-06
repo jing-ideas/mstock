@@ -9,7 +9,10 @@ from pathlib import Path
 
 import typer
 
-app = typer.Typer(help="美股盯盤與復盤看板。", no_args_is_help=True, add_completion=False)
+# 說明用純文字排版：預設的方框排版在窄的終端機會把中文說明截斷，而且不會提示。
+app = typer.Typer(
+    help="美股盯盤與復盤看板。", no_args_is_help=True, add_completion=False, rich_markup_mode=None
+)
 
 APP_PATH = Path(__file__).resolve().parent / "dashboard" / "app.py"
 

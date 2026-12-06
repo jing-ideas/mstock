@@ -1,4 +1,4 @@
-"""看板的各個頁面。每個函式畫出一頁，資料一律從傳進來的資料源拿。"""
+"""看板的各個頁面。每個函式畫出一頁，資料一律從傳進來的 DashboardData 拿。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from stockwatch.dashboard.charts import daily_chart
-from stockwatch.providers.base import DailyBarSource
+from stockwatch.dashboard.data import DashboardData
 
 WEEKDAYS = "一二三四五六日"
 
@@ -18,28 +18,22 @@ def format_day(day: date) -> str:
     return f"{day.isoformat()}（{WEEKDAYS[day.weekday()]}）"
 
 
-def last_data_day(source: DailyBarSource) -> date:
-    """觀察名單裡最新的一個交易日。"""
-    return max(source.daily_bars(stock.symbol)["date"].iloc[-1] for stock in source.stocks())
-
-
-def render_header(source: DailyBarSource) -> None:
+def render_header(data: DashboardData) -> None:
     """每一頁的頁首：資料來源、延遲、資料最後日期（設計方案第 7 節、第 12 節第 8 條）。"""
-    st.caption(
-        f"資料：{source.label}｜延遲：{source.delay}｜資料最後日期：{format_day(last_data_day(source))}"
-    )
+    st.caption(f"資料：{data.label}｜延遲：{data.delay}｜資料最後日期：{format_day(data.last_date())}")
 
 
-def render_home(source: DailyBarSource, stock_page: st.Page | None = None) -> None:
-    """首頁「今日復盤」的雛形：觀察名單與最後收盤價。"""
+def render_home(data: DashboardData, stock_page: st.Page) -> None:
+    """首頁「今日復盤」的雛形：觀察名單與最後收盤價，以及到各檔個股頁的連結。"""
     st.title("今日復盤")
-    render_header(source)
+    render_header(data)
     st.info("雛形：目前只有日線圖。漲跌、異常倍數、量比等數字會在之後的版本加入。")
 
     st.subheader("觀察名單")
+    stocks = data.stocks()
     rows = []
-    for stock in source.stocks():
-        last = source.daily_bars(stock.symbol).iloc[-1]
+    for stock in stocks:
+        last = data.daily_bars(stock.symbol).iloc[-1]
         rows.append(
             {
                 "代號": stock.symbol,
@@ -50,38 +44,36 @@ def render_home(source: DailyBarSource, stock_page: st.Page | None = None) -> No
         )
     st.table(pd.DataFrame(rows).set_index("代號"))
 
-    if stock_page is not None:
-        st.markdown("**看個股的日線圖**")
-        columns = st.columns(len(rows))
-        for column, row in zip(columns, rows, strict=True):
-            with column:
-                st.page_link(
-                    stock_page,
-                    label=f"{row['代號']} {row['名稱']}",
-                    query_params={"symbol": row["代號"]},
-                )
+    st.markdown("**看個股的日線圖**")
+    for column, stock in zip(st.columns(len(stocks)), stocks, strict=True):
+        with column:
+            label = f"{stock.symbol} {stock.name}"
+            st.page_link(stock_page, label=label, query_params={"symbol": stock.symbol})
 
 
-def render_stock(source: DailyBarSource) -> None:
+def render_stock(data: DashboardData) -> None:
     """個股頁：一年日線圖與成交量。要看哪一檔由網址的 symbol 參數決定。"""
-    stocks = source.stocks()
-    symbols = [stock.symbol for stock in stocks]
+    names = {stock.symbol: stock.name for stock in data.stocks()}
+    symbols = list(names)
     symbol = st.query_params.get("symbol", symbols[0])
-    if symbol not in symbols:
-        st.title("個股")
-        render_header(source)
+
+    st.title(f"{symbol} {names[symbol]}" if symbol in names else "個股")
+    render_header(data)
+    if symbol not in names:
         st.error(f"觀察名單裡沒有代號 {symbol}。可以看的有：{'、'.join(symbols)}")
         return
 
-    st.title(f"{symbol} {stocks[symbols.index(symbol)].name}")
-    render_header(source)
-    chosen = st.selectbox(
+    st.selectbox(
         "換一檔股票",
         symbols,
         index=symbols.index(symbol),
-        format_func=lambda s: f"{s} {stocks[symbols.index(s)].name}",
+        format_func=lambda s: f"{s} {names[s]}",
+        key="chosen_symbol",
+        on_change=_follow_chosen_symbol,
     )
-    if chosen != symbol:
-        st.query_params["symbol"] = chosen
-        st.rerun()
-    st.plotly_chart(daily_chart(source.daily_bars(symbol), symbol), width="stretch")
+    st.plotly_chart(daily_chart(data.daily_bars(symbol), symbol), width="stretch")
+
+
+def _follow_chosen_symbol() -> None:
+    """選單換了股票：把新的代號寫進網址。Streamlit 接著重畫一次頁面，就會畫新的那一檔。"""
+    st.query_params["symbol"] = st.session_state["chosen_symbol"]

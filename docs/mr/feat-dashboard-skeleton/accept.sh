@@ -13,7 +13,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
 cleanup() { serve_stop; rm -rf "$work"; }
 trap cleanup EXIT
 
-must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}」" >&2; exit 1 ;; esac; }
+# 檢查失敗時，把實際的內容一起印出來，才知道哪裡不對。
+must_be()      { [ "$2" = "$3" ] || { echo "意外：${1}應該是「${3}」，實際是「${2}」" >&2; exit 1; }; }
+must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}」，實際是「${2}」" >&2; exit 1 ;; esac; }
 
 # ---------------------------------------------------------------- 一、指令
 {
@@ -31,13 +33,14 @@ must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}�
   rc=0; said=$(uv run --quiet stockwatch dashboard 2>&1) || rc=$?
   printf '%s\n結束碼：%s\n' "$said" "$rc"
   must_contain "沒加 --demo 時的訊息" "$said" "目前只有示範資料"
-  [ "$rc" -eq 2 ] || { echo "意外：沒加 --demo 時結束碼應該是 2，實際是 ${rc}" >&2; exit 1; }
+  must_be "沒加 --demo 時的結束碼" "$rc" 2
 } > "$out/cli.txt"
 
 # ---------------------------------------------------------------- 二、看板
 demo_dashboard_start "$work/server.log"
 
-# 首頁：頁首的資料來源、觀察名單、DEMA 的最後收盤（與測試 test_home_shows_header_and_watchlist 對得上）
+# 首頁：頁首的資料來源、觀察名單（三檔，不含虛構的大盤 DIDX）、DEMA 的最後收盤
+# （與測試 test_home_shows_header_and_watchlist 對得上）
 demo_shot "" "$out/home.png" \
   --expect-text "今日復盤" \
   --expect-text "示範資料（虛構，不是真實行情）" \

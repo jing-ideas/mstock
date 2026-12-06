@@ -16,6 +16,7 @@ stockwatch = "stockwatch.cli:app"
 
 [dependency-groups]
 dev = [
+    "numpy>=2,<3",  # 測試與 scripts/make_demo_data.py 直接用到；執行看板時由 pandas 帶進來
     "pytest>=8.4,<10",
     "ruff>=0.12,<1",
 ]

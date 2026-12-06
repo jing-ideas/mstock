@@ -1,4 +1,4 @@
-"""看板上的圖表。只負責把資料畫成圖，不做任何計算。"""
+"""看板上的圖表。只負責把資料畫成圖，不計算任何指標。"""
 
 from __future__ import annotations
 
@@ -48,6 +48,13 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
     )
     fig.update_yaxes(title_text="價格（美元）", row=1, col=1)
     fig.update_yaxes(title_text="成交量（股）", row=2, col=1)
-    # 週末沒有交易，不留空白。日期寫成 2026-01，不用英文月份。
-    fig.update_xaxes(rangebreaks=[{"bounds": ["sat", "mon"]}], tickformat="%Y-%m")
+    # 沒有資料的日子（週末與休市日）不留空白。日期寫成 2026-01，不用英文月份。
+    fig.update_xaxes(rangebreaks=[{"values": days_without_bars(bars)}], tickformat="%Y-%m")
     return fig
+
+
+def days_without_bars(bars: pd.DataFrame) -> list[str]:
+    """第一根到最後一根之間，沒有日線的日子。直接看資料，不需要知道哪天休市。"""
+    have = set(bars["date"])
+    every_day = pd.date_range(bars["date"].iloc[0], bars["date"].iloc[-1], freq="D").date
+    return [day.isoformat() for day in every_day if day not in have]

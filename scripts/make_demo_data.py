@@ -16,12 +16,15 @@ from pathlib import Path
 
 import numpy as np
 
-OUT_DIR = Path(__file__).resolve().parent.parent / "src" / "stockwatch" / "providers" / "demo_data"
+OUT_DIR = Path(__file__).resolve().parent.parent / "src" / "stockwatch" / "demo_data"
 SEED = 20261127
 FIRST_DAY = date(2025, 12, 1)
 LAST_DAY = date(2026, 11, 27)
 
-# 代號、名稱、起始價、相對大盤的倍數、自身每日波動
+# 比較基準（大盤）不在觀察名單上，另外列在 benchmarks.csv，之後算相對強弱時用。
+BENCHMARKS = {"DIDX"}
+
+# 代號、名稱、起始價、相對大盤的倍數、自身每日波動。順序決定亂數的取用順序，改了價格就會變。
 STOCKS = [
     ("DIDX", "示範大盤", 500.0, 1.0, 0.000),
     ("DEMA", "示範甲", 120.0, 1.4, 0.016),
@@ -48,11 +51,13 @@ def main() -> None:
     market = rng.normal(0.0004, MARKET_DAILY_VOL, len(days))
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    with open(OUT_DIR / "stocks.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(["symbol", "name"])
-        for symbol, name, *_ in STOCKS:
-            writer.writerow([symbol, name])
+    for file_name, wanted in (("stocks.csv", False), ("benchmarks.csv", True)):
+        with open(OUT_DIR / file_name, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["symbol", "name"])
+            for symbol, name, *_ in STOCKS:
+                if (symbol in BENCHMARKS) == wanted:
+                    writer.writerow([symbol, name])
 
     with open(OUT_DIR / "daily_bars.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)

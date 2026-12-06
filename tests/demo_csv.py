@@ -1,6 +1,6 @@
 """測試用：直接用標準函式庫讀示範資料的 CSV。
 
-預期值從這裡算，不經過被測的程式（pandas 與 FakeSource），兩條路各自算出來再比對。
+預期值從這裡算，不經過被測的程式（pandas 與 DemoData），兩條路各自算出來再比對。
 """
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-DEMO_DIR = Path(__file__).resolve().parent.parent / "src" / "stockwatch" / "providers" / "demo_data"
+DEMO_DIR = Path(__file__).resolve().parent.parent / "src" / "stockwatch" / "demo_data"
 
 
 def rows(name: str) -> list[dict[str, str]]:
