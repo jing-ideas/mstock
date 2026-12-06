@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _socket
 import socket
 from datetime import date
 
@@ -61,16 +62,42 @@ def test_every_listed_symbol_has_bars():
     assert listed == in_bars
 
 
-def test_network_is_blocked_during_tests():
-    """conftest.py 的連網封鎖確實生效：每一條會連出去的路都被擋下，不會真的送出。"""
-    remote = ("192.0.2.1", 80)  # 文件專用的位址，不屬於任何真實的主機
-    with socket.socket() as s, pytest.raises(RuntimeError, match="測試不得連網"):
-        s.connect(remote)
-    with socket.socket() as s, pytest.raises(RuntimeError, match="測試不得連網"):
-        s.connect_ex(remote)
-    with socket.socket(type=socket.SOCK_DGRAM) as s, pytest.raises(RuntimeError, match="測試不得連網"):
-        s.sendto(b"x", remote)
-    with socket.socket(type=socket.SOCK_DGRAM) as s, pytest.raises(RuntimeError, match="測試不得連網"):
-        s.sendmsg([b"x"], [], 0, remote)
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: socket.socket(),
+        lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM),
+        lambda: socket.socket(socket.AF_INET6, socket.SOCK_STREAM),
+        lambda: socket.create_connection(("192.0.2.1", 80)),  # 文件專用的位址，不屬於任何真實的主機
+    ],
+    ids=["預設", "UDP", "IPv6", "create_connection"],
+)
+def test_network_sockets_cannot_be_created(make):
+    """conftest.py 的連網封鎖：建立網路 socket 就失敗，所以不管用哪種方式都送不出去。"""
     with pytest.raises(RuntimeError, match="測試不得連網"):
-        socket.getaddrinfo("example.com", 443)
+        make()
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        lambda: socket.getaddrinfo("example.com", 443),
+        lambda: socket.gethostbyname("example.com"),
+        lambda: socket.gethostbyname_ex("example.com"),
+        lambda: socket.gethostbyaddr("192.0.2.1"),
+        lambda: socket.getnameinfo(("192.0.2.1", 80), 0),
+        lambda: _socket.getaddrinfo("example.com", 443),
+    ],
+    ids=["getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo", "底層的_socket"],
+)
+def test_name_lookups_are_blocked(lookup):
+    with pytest.raises(RuntimeError, match="測試不得連網"):
+        lookup()
+
+
+def test_unix_sockets_still_work():
+    """擋的是網路，不是所有 socket：同一台電腦裡的程式溝通用的 Unix socket 照常可用。"""
+    left, right = socket.socketpair()
+    with left, right:
+        left.sendall(b"ok")
+        assert right.recv(2) == b"ok"

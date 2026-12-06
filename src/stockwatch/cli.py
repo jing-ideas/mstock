@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -23,20 +24,20 @@ def main() -> None:
 
 
 def streamlit_command(port: int, open_browser: bool) -> list[str]:
-    """啟動看板的 Streamlit 指令。
+    """啟動看板的指令。用 stockwatch.dashboard.serve 啟動 Streamlit，參數與 streamlit 相同。
 
     - 只綁本機（127.0.0.1），區域網路上的其他電腦連不到。
-    - 關掉 Streamlit 的使用統計，看板不連到行情以外的主機。
-    - 關掉 Streamlit 第一次啟動時詢問電子郵件的提示：它會卡住啟動，填了還會把信箱送到外部。
-    - 只接受以 127.0.0.1 或 localhost 來的連線請求。別的網站透過改寫網域對應
-      （DNS rebinding）來讀看板時，請求裡的主機名稱對不上，會被拒絕。
+    - 不連到行情以外的主機：關掉使用統計；關掉第一次啟動時詢問電子郵件的提示（它會卡住啟動，
+      填了還會把信箱送到外部）；查對外 IP 的功能由 serve 關掉。
+    - 別的網站讀不到看板：只接受以 127.0.0.1 或 localhost 發起的連線請求（擋住改寫網域對應，
+      即 DNS rebinding）；跨網站的保護（CORS、XSRF）明確打開，不受其他設定檔影響。
     - 工具列只留最少的選項：拿掉連到 Streamlit 雲端服務的「Deploy」按鈕。
     - 不監看程式檔案的變動：使用者不改程式，也省掉 Streamlit 建議安裝監看套件的提示。
     """
     return [
         sys.executable,
         "-m",
-        "streamlit",
+        "stockwatch.dashboard.serve",
         "run",
         str(APP_PATH),
         "--server.address",
@@ -53,6 +54,10 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
         "127.0.0.1",
         "--server.allowedHosts",
         "localhost",
+        "--server.enableCORS",
+        "true",
+        "--server.enableXsrfProtection",
+        "true",
         "--client.toolbarMode",
         "minimal",
         "--server.fileWatcherType",
@@ -72,11 +77,29 @@ def dashboard(
         raise typer.Exit(code=2)
     env = {**os.environ, "STOCKWATCH_SOURCE": "demo"}
     process = subprocess.Popen(streamlit_command(port, open_browser), env=env)
-    try:
-        code = process.wait()
-    except KeyboardInterrupt:
-        # 按下 Ctrl+C 時 Streamlit 自己也會收到，讓它自己收尾，不要強制結束。
-        process.wait()
+    raise typer.Exit(code=wait_for_dashboard(process))
+
+
+def wait_for_dashboard(process: subprocess.Popen) -> int:
+    """等看板結束，回傳 Streamlit 的結束碼。不管怎麼關，都不留下還在跑的 Streamlit。
+
+    - Ctrl+C：Streamlit 自己也會收到，讓它自己收尾；收尾時再按一次也一樣，繼續等。
+    - 被別的程式要求結束（SIGTERM），或終端機關掉（SIGHUP）：轉告 Streamlit 結束，等它收尾。
+      不處理的話，這支指令會立刻結束，Streamlit 卻繼續在背景占著連接埠。
+    """
+
+    def stop_dashboard(signum, frame) -> None:
+        process.terminate()
+
+    signal.signal(signal.SIGTERM, stop_dashboard)
+    signal.signal(signal.SIGHUP, stop_dashboard)
+    interrupted = False
+    while True:
+        try:
+            code = process.wait()
+            break
+        except KeyboardInterrupt:
+            interrupted = True
+    if interrupted:
         typer.echo("看板已關閉。")
-        code = 0
-    raise typer.Exit(code=code)
+    return code

@@ -12,11 +12,16 @@ DOWN_COLOR = "#1e8e3e"
 
 
 def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
-    """日線圖：上面是 K 線，下面是成交量。bars 的欄位是 models.DAILY_BAR_COLUMNS。"""
+    """日線圖：上面是 K 線，下面是成交量。bars 的欄位是 models.DAILY_BAR_COLUMNS。
+
+    日期欄是日期或時間戳記都可以。一律只取日期來畫：時間戳記帶著幾點幾分時，
+    跳過沒資料的日子會留下零碎的空隙。
+    """
+    days = trading_days(bars)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.75, 0.25], vertical_spacing=0.03)
     fig.add_trace(
         go.Candlestick(
-            x=bars["date"],
+            x=days,
             open=bars["open"],
             high=bars["high"],
             low=bars["low"],
@@ -31,7 +36,7 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
     up = bars["close"] >= bars["open"]
     fig.add_trace(
         go.Bar(
-            x=bars["date"],
+            x=days,
             y=bars["volume"],
             name="成交量",
             marker_color=[UP_COLOR if is_up else DOWN_COLOR for is_up in up],
@@ -56,12 +61,17 @@ def daily_chart(bars: pd.DataFrame, symbol: str) -> go.Figure:
     return fig
 
 
-def days_without_bars(bars: pd.DataFrame) -> list[str]:
-    """第一根到最後一根之間，沒有日線的日子。直接看資料，不需要知道哪天休市。
+def trading_days(bars: pd.DataFrame) -> pd.Series:
+    """日線的日期欄，一律換成日期（不帶幾點幾分）。"""
+    return pd.to_datetime(bars["date"]).dt.date
 
-    日期欄是日期或時間戳記都可以，一律先換成日期再比對。
+
+def days_without_bars(bars: pd.DataFrame) -> list[str]:
+    """最早一根到最新一根之間，沒有日線的日子。直接看資料，不需要知道哪天休市。
+
+    不假設資料依日期排好：範圍用最早與最新的日期，不用第一列與最後一列。
     """
-    days = pd.to_datetime(bars["date"]).dt.date
+    days = trading_days(bars)
     have = set(days)
-    every_day = pd.date_range(days.iloc[0], days.iloc[-1], freq="D").date
+    every_day = pd.date_range(days.min(), days.max(), freq="D").date
     return [day.isoformat() for day in every_day if day not in have]

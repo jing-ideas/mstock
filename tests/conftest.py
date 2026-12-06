@@ -2,57 +2,39 @@
 
 from __future__ import annotations
 
+import _socket
 import socket
 
 import pytest
 
-LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+NETWORK_FAMILIES = {socket.AF_INET, socket.AF_INET6}
+
+# socket 模組查網域名稱的函式。查詢本身就會把名稱送到外面的 DNS 伺服器，所以全部擋下。
+RESOLVERS = ["getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo"]
 
 
-def _refuse_if_remote(address) -> None:
-    """位址是本機以外的地方就丟出錯誤。Unix socket（位址是字串）屬於本機。"""
-    host = address[0] if isinstance(address, tuple) else None
-    if host is not None and host not in LOCAL_HOSTS:
-        raise RuntimeError(f"測試不得連網，卻試圖連到 {address}")
+def _refuse(*args, **kwargs):
+    raise RuntimeError(f"測試不得連網，卻試圖查詢網域名稱：{args[:1]}")
 
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """測試不得連網（設計方案第 11 節）。
 
-    擋住所有會把東西送到本機以外的路：建立連線（connect、connect_ex）、送出 UDP 封包
-    （sendto、sendmsg），以及查網域名稱（查詢本身就會把名稱送出去）。
+    預設不准：不是去攔各種連線的方式（connect、sendto……），而是在建立網路 socket 的時候就擋下，
+    所以不管後來用哪一種方式送資料都送不出去。查網域名稱的函式另外全部擋下。
+    連本機也一樣擋：目前沒有測試需要網路 socket，真的需要時再明確開放。
+    擋不到的：直接用底層的 _socket.socket 建立連線。一般的程式與套件都透過 socket.socket，
+    而底層那個類別不能替換（socket.socket 建立時要用到它）。
     """
-    real_connect = socket.socket.connect
-    real_connect_ex = socket.socket.connect_ex
-    real_sendto = socket.socket.sendto
-    real_sendmsg = socket.socket.sendmsg
-    real_getaddrinfo = socket.getaddrinfo
+    real_init = socket.socket.__init__
 
-    def connect(self, address):
-        _refuse_if_remote(address)
-        return real_connect(self, address)
+    def guarded_init(self, family=-1, type=-1, proto=-1, fileno=None):
+        if fileno is None and (socket.AF_INET if family == -1 else family) in NETWORK_FAMILIES:
+            raise RuntimeError("測試不得連網，卻試圖建立網路連線")
+        real_init(self, family, type, proto, fileno)
 
-    def connect_ex(self, address):
-        _refuse_if_remote(address)
-        return real_connect_ex(self, address)
-
-    def sendto(self, data, *rest):
-        _refuse_if_remote(rest[-1])  # sendto(資料, 位址) 或 sendto(資料, 旗標, 位址)
-        return real_sendto(self, data, *rest)
-
-    def sendmsg(self, buffers, *rest):
-        if len(rest) >= 3:  # sendmsg(資料, 附加資料, 旗標, 位址)；沒有位址時是已連線的 socket
-            _refuse_if_remote(rest[2])
-        return real_sendmsg(self, buffers, *rest)
-
-    def getaddrinfo(host, *args, **kwargs):
-        if host is not None and host not in LOCAL_HOSTS:
-            raise RuntimeError(f"測試不得連網，卻試圖查詢網域名稱 {host}")
-        return real_getaddrinfo(host, *args, **kwargs)
-
-    monkeypatch.setattr(socket.socket, "connect", connect)
-    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
-    monkeypatch.setattr(socket.socket, "sendto", sendto)
-    monkeypatch.setattr(socket.socket, "sendmsg", sendmsg)
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "__init__", guarded_init)
+    for name in RESOLVERS:
+        monkeypatch.setattr(socket, name, _refuse)
+        monkeypatch.setattr(_socket, name, _refuse)

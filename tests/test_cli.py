@@ -44,7 +44,7 @@ def launched(monkeypatch):
 
 def test_streamlit_runs_the_dashboard_locally_without_telemetry():
     cmd = streamlit_command(8765, open_browser=False)
-    assert cmd[1:5] == ["-m", "streamlit", "run", str(APP_PATH)]
+    assert cmd[1:5] == ["-m", "stockwatch.dashboard.serve", "run", str(APP_PATH)]
     assert option(cmd, "--server.address") == "127.0.0.1", "看板只能綁本機"
     assert option(cmd, "--server.port") == "8765"
     assert option(cmd, "--server.headless") == "true"
@@ -52,6 +52,8 @@ def test_streamlit_runs_the_dashboard_locally_without_telemetry():
     assert option(cmd, "--server.showEmailPrompt") == "false", "第一次啟動不得詢問電子郵件"
     allowed = [cmd[i + 1] for i, part in enumerate(cmd) if part == "--server.allowedHosts"]
     assert allowed == ["127.0.0.1", "localhost"], "只接受本機的主機名稱"
+    assert option(cmd, "--server.enableCORS") == "true", "跨網站的保護要明確打開"
+    assert option(cmd, "--server.enableXsrfProtection") == "true"
     assert option(cmd, "--client.toolbarMode") == "minimal"
 
 

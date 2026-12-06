@@ -36,7 +36,13 @@ def render_home(data: DashboardData, stock_page: st.Page) -> None:
         return
     rows = []
     for stock in stocks:
-        last = data.daily_bars(stock.symbol).iloc[-1]
+        bars = data.daily_bars(stock.symbol)
+        if bars.empty:  # 例如剛加進名單、每日批次還沒跑過
+            rows.append(
+                {"代號": stock.symbol, "名稱": stock.name, "最後收盤（美元）": "還沒有資料", "日期": ""}
+            )
+            continue
+        last = bars.iloc[-1]
         rows.append(
             {
                 "代號": stock.symbol,
@@ -81,7 +87,11 @@ def render_stock(data: DashboardData) -> None:
         key="chosen_symbol",
         on_change=_follow_chosen_symbol,
     )
-    st.plotly_chart(daily_chart(data.daily_bars(symbol), symbol), width="stretch")
+    bars = data.daily_bars(symbol)
+    if bars.empty:
+        st.info(f"{symbol} 還沒有日線資料。")
+        return
+    st.plotly_chart(daily_chart(bars, symbol), width="stretch")
 
 
 def _follow_chosen_symbol() -> None:
