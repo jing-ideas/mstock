@@ -42,7 +42,8 @@
 | `.env`、資料庫、報告、執行紀錄不進版本庫 | `verify.sh` | 已建立 |
 | 檔案裡沒有寫死的金鑰 | `verify.sh`（基本防線），高風險變更另跑安全審查 | 已建立 |
 | Shell 腳本裡，變數名後面不直接接中文字 | `verify.sh`。macOS 內建的 bash 會把那個字誤當成變數名的一部分 | 已建立 |
-| 沒有下單程式碼，不連交易主機 | `verify.sh` | 已建立，有 `src/` 後生效 |
+| 沒有下單程式碼，不連交易主機 | `verify.sh` | 已生效 |
+| 看板不連到行情以外的主機 | 驗收腳本實測：啟動看板時把 `HTTP_PROXY`、`HTTPS_PROXY` 指向本機一個只記錄、不轉送的程式，觸發可能連外的情境（例如別的網站嘗試連看板），確認沒有記錄到請求；同時先確認那個程式記得到請求，否則檢查沒有意義。做法見 `docs/mr/feat-dashboard-skeleton/accept.sh`。Streamlit 已知會連外的三個地方（使用統計、電子郵件提示、查 IP）由 `stockwatch dashboard` 的啟動參數與 `serve.py` 關掉 | 已建立。新頁面若可能連外，驗收腳本要比照實測 |
 | 廠商名稱只出現在 `providers/` | `verify.sh` | 已建立，有 `src/` 後生效 |
 | 靜態檢查與格式 | `verify.sh`：ruff（不含 `.claude/` 與 Markdown） | 已生效 |
 | 測試全數通過 | `verify.sh`：pytest | 已生效 |
@@ -70,6 +71,7 @@
 | `report/` 報告 | 用固定資料產出日報，與預期檔案比對 | 比對結果無差異 |
 | 設定檔驗證 | 寫錯的設定檔會得到中文錯誤訊息，並指出位置 | 指令輸出 |
 | 相依套件 | 說明為什麼需要；確認維護狀況與授權。升級 Streamlit 時，用專案的版本重跑截圖工具的測試：`SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | 寫在 MR 說明；測試輸出 |
+| 看板與指令的程式（反向檢查） | 高風險的程式（金額、指標、規則、對外連線）要做反向檢查。沒有反向檢查清單時，可以就地改壞再跑 `pytest`，但要避開兩個坑：先全部提交，改壞的檔案用執行前存下的內容還原，不要用 `git checkout` 還原（會蓋掉還沒提交的修改）；每次跑測試都設定全新、空的 `PYTHONPYCACHEPREFIX`（改壞前後檔案大小相同又在同一秒內寫入時，Python 會沿用舊的編譯結果）。驗收腳本的檢查也要有鑑別力：在 git worktree 副本裡改壞，跑完整的驗收腳本，確認它失敗；會等待的步驟要設時限，否則程式卡住時驗收腳本會一直等而不是失敗 | 每一處改壞是被哪個測試或檢查抓到的 |
 | 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`，改了 `mutate.py` 要跑 `mutate.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項（一項只弄壞一處），並用 `python3 .claude/skills/mr/mutate.py` 跑過：`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/shot.mutations.json`、`.claude/skills/mr/mutate.mutations.json`、`scripts/verify.mutations.json`。這些測試與清單不在基線檢查裡，蓋章時不會自動跑 | 指令輸出 |
 
 ## 需要使用者親自驗證的事
