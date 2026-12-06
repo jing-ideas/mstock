@@ -237,3 +237,78 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   must_be "寫進輸出檔的審查" "$(cat "$work/review.md")" "共 1 個發現：重要 1。
 src/app.py:1 印出的字不對。"
 } > "$out/consult-agy.txt"
+
+# ---------------------------------------------------------------- 關卡在工作區裡檢查哪個分支（批次 2）
+# 「修正前」用的是這個 MR 開工時 main 上的關卡，從版本庫裡取出來；「修正後」是目前的關卡。
+before_commit=ed20acd   # 這個 MR 開工時 main 的提交
+gate_after="$root/.claude/hooks/mr-gate.sh"
+gate_before="$work/gate-before.sh"
+git -C "$root" show "${before_commit}:.claude/hooks/mr-gate.sh" > "$gate_before"
+
+gate_repo="$work/gate-repo"
+gate_wt="$work/gate-wt"
+new_repo "$gate_repo"
+printf '示範\n' > "$gate_repo/README.md"
+commit_all "$gate_repo" "第一個提交"
+git -C "$gate_repo" worktree add -q -b feat/wt "$gate_wt" main
+printf '工作區裡的修改\n' >> "$gate_wt/README.md"
+git -C "$gate_wt" add README.md
+git -C "$gate_repo" branch -q feat/reviewed main
+stamps="$(git -C "$gate_repo" rev-parse --path-format=absolute --git-common-dir)/mr-gate"
+mkdir -p "$stamps"
+# feat/reviewed 已通過自審：寫入關卡蓋章時寫的同一個檔案（內容是該分支最新的提交）。
+git -C "$gate_repo" rev-parse feat/reviewed > "$stamps/feat-reviewed"
+
+# 問關卡「這條指令可以執行嗎」，回答 放行／擋下：理由／要你確認。
+# 關卡在不屬於任何版本庫的資料夾裡執行，所以它只能從 cwd 或 CLAUDE_PROJECT_DIR 判斷。
+ask_gate() {  # ask_gate <關卡> <對話啟動的資料夾> <指令所在的資料夾> <指令>
+  local said code
+  said=$(cd "$work" && jq -cn --arg c "$4" --arg d "$3" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+         | CLAUDE_PROJECT_DIR="$2" bash "$1" hook 2>&1) && code=0 || code=$?
+  if [ "$code" -eq 2 ]; then printf '擋下：%s' "$(printf '%s' "$said" | tr '\n' ' ' | sed 's/^MR 關卡：//; s/ *$//')"
+  elif [ "$code" -eq 0 ] && printf '%s' "$said" | grep -q '"permissionDecision":"ask"'; then printf '要你確認'
+  elif [ "$code" -eq 0 ]; then printf '放行'
+  else printf '錯誤（結束碼 %s）：%s' "$code" "$said"; fi
+}
+show() {  # show <指令> <修正前> <修正後>
+  printf '  $ %s\n    修正前：%s\n    修正後：%s\n\n' "$1" "$2" "$3"
+}
+
+{
+  echo "## 關卡在工作區裡檢查哪個分支"
+  echo "示範版本庫有一個主資料夾和一個工作區（feat/wt 分支，還沒自審）。"
+  echo "每個情境都把同一條指令分別交給修正前與修正後的關卡判斷。"
+  echo
+  echo "情境一：主資料夾留在 main（新流程的做法），對話在主資料夾啟動，指令在工作區裡提交。"
+  echo "正確的做法是看工作區的分支 feat/wt，放行。"
+  b=$(ask_gate "$gate_before" "$gate_repo" "$gate_wt" "git commit -m 修改")
+  a=$(ask_gate "$gate_after" "$gate_repo" "$gate_wt" "git commit -m 修改")
+  show "git commit -m 修改" "$b" "$a"
+  must_contain "修正前，工作區裡的提交" "$b" "不要直接在 main 上提交"
+  must_be "修正後，工作區裡的提交" "$a" "放行"
+
+  echo "情境二：主資料夾切到已通過自審的 feat/reviewed，對話在主資料夾啟動，指令在工作區裡開 PR。"
+  echo "feat/wt 還沒自審，正確的做法是擋下。"
+  git -C "$gate_repo" switch -q feat/reviewed
+  b=$(ask_gate "$gate_before" "$gate_repo" "$gate_wt" "gh pr create")
+  a=$(ask_gate "$gate_after" "$gate_repo" "$gate_wt" "gh pr create")
+  show "gh pr create" "$b" "$a"
+  must_be "修正前，工作區裡開 PR" "$b" "放行"
+  must_contain "修正後，工作區裡開 PR" "$a" "擋下"
+  must_contain "修正後，工作區裡開 PR 的理由" "$a" "feat/wt"
+
+  echo "情境三：feat/wt 也蓋了章（章放在所有工作區共用的位置），再開一次 PR。"
+  git -C "$gate_wt" commit -q -m "工作區裡的修改"
+  git -C "$gate_wt" rev-parse HEAD > "$stamps/feat-wt"
+  a=$(ask_gate "$gate_after" "$gate_repo" "$gate_wt" "gh pr create")
+  printf '  $ gh pr create\n    修正後：%s\n\n' "$a"
+  must_be "蓋章後，工作區裡開 PR" "$a" "放行"
+
+  echo "情境四：反過來，對話在工作區啟動，指令卻在主資料夾的 main 上提交。正確的做法是擋下。"
+  git -C "$gate_repo" switch -q main
+  b=$(ask_gate "$gate_before" "$gate_wt" "$gate_repo" "git commit -m 修改")
+  a=$(ask_gate "$gate_after" "$gate_wt" "$gate_repo" "git commit -m 修改")
+  show "git commit -m 修改" "$b" "$a"
+  must_be "修正前，在主資料夾的 main 上提交" "$b" "放行"
+  must_contain "修正後，在主資料夾的 main 上提交" "$a" "不要直接在 main 上提交"
+} > "$out/gate-worktree.txt"
