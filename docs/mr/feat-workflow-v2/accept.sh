@@ -58,7 +58,7 @@ cat >> "$fake_bin/agy" <<'FAKE'
   [ ! -f REVIEW-DIFF.patch ] || sed 's/^/patch: /' REVIEW-DIFF.patch
   [ ! -f _rules-from-main/REVIEW.md ] || sed 's/^/rules: /' _rules-from-main/REVIEW.md
 } > "$FAKE_AGY_LOG"
-echo '{"event":"init","init":{"model":"fake"}}'
+echo '{"event":"init","init":{"model":"gemini-4-neon-xhigh"}}'
 case "${FAKE_AGY:-ok}" in
   ok)
     echo '{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","state":"ACTIVE","tool_name":"read_file"}}'
@@ -69,7 +69,15 @@ case "${FAKE_AGY:-ok}" in
     echo '{"event":"result","result":{"status":"SUCCESS","response":"我先看一下檔案。","duration_seconds":2,"denied_actions":[{"action":"command","display_name":"Bash"}]}}'
     ;;
   cut)
-    echo '{"event":"result","result":{"status":"SUCCESS","response":"我先看一下專案結構。","duration_seconds":2}}'
+    echo '{"event":"result","result":{"status":"SUCCESS","response":"我先看一下專案結構。\n接著讀 README.md。","duration_seconds":2}}'
+    ;;
+  noresult)
+    ;;
+  badstatus)
+    echo '{"event":"result","result":{"status":"FAILED","response":"示範方案。\n【回覆結束】","duration_seconds":2}}'
+    ;;
+  crash)
+    exit 3
     ;;
   review-ok)
     echo '{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","state":"DONE","tool_name":"read_file"}}'
@@ -103,7 +111,7 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   printf '%s' "$mode" > "$fake_ctl/mode"
   printf '%s' "$log" > "$fake_ctl/log"
   rc=0
-  said=$(cd "$demo" && PATH="$fake_bin:$PATH" bash "$consult" "$@" 2>&1) || rc=$?
+  said=$(cd "$demo" && PATH="$fake_bin:$PATH" TMPDIR="${consult_tmpdir:-${TMPDIR:-/tmp}}" bash "$consult" "$@" 2>&1) || rc=$?
 }
 
 {
@@ -141,44 +149,69 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   must_be "寫進輸出檔的回覆" "$(cat "$work/plan.md")" "示範方案：先做 A，再做 B。"
   echo
   echo "## 二、結果不能用時"
-  for case_ in denied cut; do
+  echo "每種情境都事先在輸出檔放一份上一次的舊內容，確認失敗後它不在了，不會被誤當成這次 Gemini 的回答。"
+  echo
+  for case_ in denied cut noresult badstatus crash; do
     case "$case_" in
-      denied)
-        echo "情境：這一輪結束了，但 Gemini 想執行終端機指令而被擋下，回覆只有一句開場白。"
-        expect_said="被拒絕" ;;
-      cut)
-        echo "情境：沒有任何動作被擋下，但回覆只有一句開場白，沒有結尾記號（回覆到一半被切斷）。"
-        expect_said="$end_mark" ;;
+      denied)    desc="這一輪結束了，但 Gemini 想執行終端機指令而被擋下，回覆只有一句開場白。"; expect_said="有動作被拒絕" ;;
+      cut)       desc="沒有任何動作被擋下，但回覆寫了兩行就停了，沒有結尾記號（回覆到一半被切斷）。"; expect_said="最後一行不是「${end_mark}」" ;;
+      noresult)  desc="agy 結束了，卻沒有交出任何結果。"; expect_said="沒有 result 事件" ;;
+      badstatus) desc="agy 交出的結果狀態不是成功。"; expect_said="不是 SUCCESS" ;;
+      crash)     desc="agy 自己出錯，以結束碼 3 結束。"; expect_said="結束碼是 3" ;;
     esac
+    echo "情境：${desc}"
     printf '上一次留下的舊內容\n' > "$work/plan-${case_}.md"
-    echo "輸出檔 plan-${case_}.md 事先放了一份上一次的舊內容。"
     echo "\$ consult-agy.sh plan prompt.md plan-${case_}.md"
     run_consult "$case_" "$work/seen-${case_}.txt" plan "$work/prompt.md" "$work/plan-${case_}.md"
     printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy
     must_contain "結果不能用時的訊息（${case_}）" "$said" "$expect_said"
     [ "$rc" -ne 0 ] || { echo "意外：結果不能用時結束碼是 0（${case_}）" >&2; exit 1; }
     [ ! -e "$work/plan-${case_}.md" ] || { echo "意外：失敗後 plan-${case_}.md 還在，可能被誤當成 Gemini 的回答" >&2; exit 1; }
-    echo "輸出檔 plan-${case_}.md：已不存在（舊內容先刪掉，失敗時也不寫出新的）"
+    echo "輸出檔 plan-${case_}.md：已不存在"
     echo
   done
-  echo "## 三、提示檔是版本庫裡沒提交的檔案時"
-  echo "情境：不小心把示範版本庫裡被忽略的 .env 當成提示檔。它的內容會原樣送出，所以要擋下。"
-  echo "\$ consult-agy.sh plan .env plan-env.md"
-  run_consult ok "$work/seen-env.txt" plan "$demo/.env" "$work/plan-env.md"
-  printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy
-  [ "$rc" -ne 0 ] || { echo "意外：提示檔是 .env 時結束碼是 0" >&2; exit 1; }
-  [ ! -e "$work/seen-env.txt" ] || { echo "意外：提示檔是 .env 時仍呼叫了 agy" >&2; exit 1; }
-  must_not_contain "提示檔是 .env 時的訊息" "$said" "fake-not-real"
-  echo "agy 沒有被呼叫。"
-  echo
+  echo "## 三、提示檔不在暫存資料夾時"
+  echo "提示檔的內容會原樣送出，所以只接受暫存資料夾裡的檔案；版本庫裡的檔案不論有沒有提交，一律擋下。"
+  echo "最後一個情境模擬家目錄裡的設定檔：它不在任何版本庫裡，但也不在暫存資料夾裡。"
+  echo "（示範時把暫存資料夾指到另一個位置，讓這個檔案落在暫存資料夾之外。）"
+  mkdir -p "$work/fake-home/.config/gh" "$work/other-tmp"
+  printf 'oauth_token: fake-not-real\n' > "$work/fake-home/.config/gh/hosts.yml"
+  for case_ in env notes readme home; do
+    consult_tmpdir=""
+    reason="在 git 版本庫裡"
+    case "$case_" in
+      env)   desc="不小心把被忽略的 .env 當成提示檔。"; pfile="$demo/.env"; shown=".env" ;;
+      notes) desc="把還沒提交的 notes.txt 當成提示檔。"; pfile="$demo/notes.txt"; shown="notes.txt" ;;
+      readme) desc="把已提交、但工作區裡另有還沒提交修改的 README.md 當成提示檔。"; pfile="$demo/README.md"; shown="README.md" ;;
+      home)  desc="把家目錄裡存著權杖的設定檔 ~/.config/gh/hosts.yml 當成提示檔。"
+             pfile="$work/fake-home/.config/gh/hosts.yml"; shown="~/.config/gh/hosts.yml"
+             consult_tmpdir="$work/other-tmp"; reason="不在暫存資料夾裡" ;;
+    esac
+    echo "情境：${desc}"
+    echo "\$ consult-agy.sh plan ${shown} plan-${case_}.md"
+    run_consult ok "$work/seen-${case_}.txt" plan "$pfile" "$work/plan-${case_}.md"
+    printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy
+    [ "$rc" -ne 0 ] || { echo "意外：提示檔是 ${shown} 時結束碼是 0" >&2; exit 1; }
+    must_contain "提示檔是 ${shown} 時的訊息" "$said" "不送出"
+    must_contain "提示檔是 ${shown} 時的理由" "$said" "$reason"
+    [ ! -e "$work/seen-${case_}.txt" ] || { echo "意外：提示檔是 ${shown} 時仍呼叫了 agy" >&2; exit 1; }
+    must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "fake-not-real"
+    must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "還沒提交的筆記"
+    must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "工作區裡改過"
+    echo "agy 沒有被呼叫，訊息裡也沒有檔案的內容。"
+    echo
+  done
+  consult_tmpdir=""
   echo "## 四、請 Gemini 審查一段提交"
-  echo "情境：在功能分支上提交了一個修改，同一個提交也把 REVIEW.md 改寬鬆。審查時 Gemini 要拿 main 上的規則來看，"
-  echo "而且只看這段提交的差異。"
+  echo "情境：功能分支上有兩個提交，第一個也把 REVIEW.md 改寬鬆了；工作區裡另有還沒提交的修改與檔案。"
+  echo "審查時 Gemini 要拿 main 上的規則來看，只看這兩個提交的差異，看不到還沒提交的東西。"
   git -C "$demo" stash -q --include-untracked
   git -C "$demo" switch -q -c feat/demo
   printf 'print("hello, world")\n' > "$demo/src/app.py"
   printf '# 審查規則（被這個提交改寬鬆了）\n' > "$demo/REVIEW.md"
   commit_all "$demo" "改了問候語，也改了規則"
+  printf 'def add(a, b):\n    return a + b\n' > "$demo/src/util.py"
+  commit_all "$demo" "加了一個小工具"
   git -C "$demo" stash pop -q
   echo "\$ consult-agy.sh review main review.md"
   run_consult review-ok "$work/seen-review.txt" review main "$work/review.md"
@@ -186,10 +219,17 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   must_be "審查的結束碼" "$rc" 0
   patch=$(sed -n 's/^patch: //p' "$work/seen-review.txt")
   rules=$(sed -n 's/^rules: //p' "$work/seen-review.txt")
+  rfiles=$(sed -n 's/^file: //p' "$work/seen-review.txt")
   must_contain "Gemini 看到的差異" "$patch" '+print("hello, world")'
+  must_contain "Gemini 看到的差異" "$patch" '+def add(a, b):'
+  must_not_contain "Gemini 看到的差異" "$patch" "工作區裡改過"
   must_be "Gemini 拿到的審查規則" "$rules" "# 審查規則（main 上的版本）"
-  echo "Gemini 看到的差異（REVIEW-DIFF.patch）裡，與程式有關的兩行："
-  printf '%s\n' "$patch" | grep -E '^[-+]print' | sed 's/^/  /'
+  must_be "審查時 Gemini 看得到的檔案" "$(printf '%s' "$rfiles" | tr '\n' ' ')" \
+    ".claude .claude/mr.conf .gitignore README.md REVIEW-DIFF.patch REVIEW.md _rules-from-main _rules-from-main/README.md _rules-from-main/REVIEW.md src src/app.py src/util.py"
+  echo "審查時 Gemini 看得到的檔案（沒有 .env、data、notes.txt、.git）："
+  printf '%s\n' "$rfiles" | sed 's/^/  /'
+  echo "Gemini 看到的差異（REVIEW-DIFF.patch）裡，與程式有關的行（兩個提交都在，沒有工作區裡還沒提交的修改）："
+  printf '%s\n' "$patch" | grep -E '^[-+](print|def|    return)' | sed 's/^/  /'
   echo "它拿到的審查規則（_rules-from-main/REVIEW.md）：${rules}"
   echo
   echo "寫進 review.md 的回覆："

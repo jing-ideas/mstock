@@ -15,7 +15,7 @@
 
 | # | 驗收標準：做完之後，在哪裡會看到什麼 | 證據 | 我實際看到的 |
 | --- | --- | --- | --- |
-| 1 | 請 Gemini 出方案或審查時，它的工作資料夾裡只有已提交的檔案，沒有 `.env`、`data/`、還沒提交的檔案與 `.git`；另外送出的只有提示本身，提示檔若是版本庫裡沒提交的檔案就擋下。審查時用的規則取自 main。它的動作被擋下、回覆不完整或沒有回覆時，結果是「失敗」並說明原因，不會被當成「沒意見」 | （待填） | （待填） |
+| 1 | 請 Gemini 出方案或審查時，它的工作資料夾裡只有已提交的檔案，沒有 `.env`、`data/`、還沒提交的檔案與 `.git`；提示檔只能放在暫存資料夾，版本庫裡的檔案一律擋下。工作資料夾外的檔案能不能讀，由 agy 的唯讀模式決定（實測見正確性驗證第 2 項）。審查時用的規則取自 main。它的動作被擋下、回覆不完整或沒有回覆時，結果是「失敗」並說明原因，不會被當成「沒意見」 | （待填） | （待填） |
 | 2 | 在工作區裡提交或開 PR 時，關卡檢查的是那個工作區的分支，不是對話啟動時所在的資料夾 | （待填） | （待填） |
 | 3 | 用 `wtp add` 一個指令建出工作區：有自己的套件環境、沒有金鑰檔；兩個工作區同時開著看板，各用各的連接埠 | （待填） | （待填） |
 | 4 | 一個指令跑完所有累積的 e2e 案例；蓋章時自動跑 | （待填） | （待填） |
@@ -60,8 +60,8 @@
 
 | # | 要證明的事 | 驗證方式 | 指令或測試 | 結果與證據 |
 | --- | --- | --- | --- | --- |
-| 1 | Gemini 包裝腳本的每條規則都有效，任何一條拿掉都會被測試抓到 | 自我測試（假的 agy，不連網）＋反向檢查 | `bash .claude/skills/mr/consult-agy.test.sh`；`python3 .claude/skills/mr/mutate.py .claude/skills/mr/consult-agy.mutations.json` | （待填） |
-| 2 | 真的 agy 在唯讀模式下能完成出方案與審查 | 實際執行一次 `plan`、一次 `review` | `consult-agy.sh plan …`、`consult-agy.sh review …` | （待填） |
+| 1 | Gemini 包裝腳本的規則都有效：反向檢查清單列出的每一處改壞都會被自我測試抓到（沒有列進清單的防護見第 6 節） | 自我測試（假的 agy，不連網）＋反向檢查 | `bash .claude/skills/mr/consult-agy.test.sh`；`python3 .claude/skills/mr/mutate.py .claude/skills/mr/consult-agy.mutations.json` | （待填） |
+| 2 | 真的 agy 在唯讀模式下能完成出方案與審查；讀不到工作資料夾外的檔案 | 實際執行 `plan` 與 `review`；請它用絕對路徑讀兩個工作資料夾外的記號檔：一個在暫存資料夾，一個在真正的版本庫裡（agy 設定裡的信任資料夾） | `consult-agy.sh plan …`、`consult-agy.sh review …` | （待填） |
 | 3 | 關卡在工作區裡判斷正確的分支，原本的規則沒有被弄壞 | 關卡自我測試的新情境＋反向檢查 | `bash .claude/hooks/mr-gate.test.sh`；`python3 .claude/skills/mr/mutate.py .claude/hooks/mr-gate.mutations.json` | （待填） |
 | 4 | 兩個工作區同時跑反向檢查不會互搶 | 反向檢查工具的自我測試新情境＋反向檢查 | `bash .claude/skills/mr/mutate.test.sh`；`python3 .claude/skills/mr/mutate.py .claude/skills/mr/mutate.mutations.json` | （待填） |
 | 5 | e2e 執行器在沒有案例、案例失敗、資料夾不存在時都會失敗 | 自我測試 | `bash scripts/e2e.test.sh` | （待填） |
