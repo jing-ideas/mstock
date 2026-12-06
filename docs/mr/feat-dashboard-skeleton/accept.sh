@@ -39,6 +39,30 @@ must_contain() { case "$2" in *"$3"*) ;; *) echo "意外：${1}裡沒有「${3}�
 # ---------------------------------------------------------------- 二、看板
 demo_dashboard_start "$work/server.log"
 
+# 看板只接受本機的主機名稱。看板的資料都走 WebSocket（_stcore/stream），
+# 用別的主機名稱發起連線要被拒絕，別的網站才無法透過改寫網域對應讀到看板。
+port=${DEMO_URL#http://127.0.0.1:}; port=${port%/}
+open_stream() {  # open_stream <Host 標頭>：印出伺服器回應的第一行
+  curl -s --noproxy '*' -i -m 3 -o - \
+    -H "Host: $1" -H "Origin: http://$1" -H "Connection: Upgrade" -H "Upgrade: websocket" \
+    -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+    -H "Sec-WebSocket-Protocol: streamlit" "${DEMO_URL}_stcore/stream" 2>/dev/null \
+    | head -n 1 | tr -d '\r' || true
+}
+{
+  echo "看板的資料連線（WebSocket）用不同的主機名稱發起時，伺服器的回應："
+  echo "（101 是接受連線，403 是拒絕。連接埠每次啟動都不同，這裡寫成「連接埠」）"
+  echo
+  for host in 127.0.0.1 localhost evil.example; do
+    said=$(open_stream "${host}:${port}")
+    printf '%-14s → %s\n' "$host" "$said"
+    case "$host" in
+      evil.example) must_contain "別的主機名稱的回應" "$said" "403" ;;
+      *)            must_contain "${host} 的回應" "$said" "101" ;;
+    esac
+  done
+} > "$out/local-only.txt"
+
 # 首頁：頁首的資料來源、觀察名單（三檔，不含虛構的大盤 DIDX）、DEMA 的最後收盤
 # （與測試 test_home_shows_header_and_watchlist 對得上）
 demo_shot "" "$out/home.png" \

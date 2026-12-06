@@ -50,6 +50,8 @@ def test_streamlit_runs_the_dashboard_locally_without_telemetry():
     assert option(cmd, "--server.headless") == "true"
     assert option(cmd, "--browser.gatherUsageStats") == "false", "不得送使用統計到外部"
     assert option(cmd, "--server.showEmailPrompt") == "false", "第一次啟動不得詢問電子郵件"
+    allowed = [cmd[i + 1] for i, part in enumerate(cmd) if part == "--server.allowedHosts"]
+    assert allowed == ["127.0.0.1", "localhost"], "只接受本機的主機名稱"
     assert option(cmd, "--client.toolbarMode") == "minimal"
 
 

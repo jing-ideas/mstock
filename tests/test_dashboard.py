@@ -138,6 +138,19 @@ def test_empty_watchlist_says_so_instead_of_crashing():
         assert at.warning[0].value == "觀察名單是空的。"
 
 
+def test_unknown_symbol_is_not_echoed_into_the_page():
+    """網址裡的代號藏著 Markdown 的圖片與連結語法時，這些內容不會出現在頁面上。"""
+    at = AppTest.from_function(stock_script)
+    at.query_params["symbol"] = "![x](http://198.51.100.7/a.png)www.example.com"
+    at.run()
+    assert not at.exception
+    message = at.error[0].value
+    assert message == "網址指定的代號不在觀察名單上。可以看的有：DEMA、DEMB、DEMC"
+    page_text = " ".join(str(e.value) for e in at.main if hasattr(e, "value"))
+    for dangerous in ("198.51.100.7", "example.com", "]("):
+        assert dangerous not in page_text
+
+
 def test_stock_page_unknown_symbol_says_so():
     at = AppTest.from_function(stock_script)
     at.query_params["symbol"] = "NOPE"
@@ -145,7 +158,7 @@ def test_stock_page_unknown_symbol_says_so():
     assert not at.exception
     assert at.title[0].value == "個股"
     assert at.caption[0].value == HEADER
-    assert "觀察名單裡沒有代號 NOPE" in at.error[0].value
+    assert "網址指定的代號不在觀察名單上" in at.error[0].value
     assert not at.get("plotly_chart")
 
 

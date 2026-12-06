@@ -66,7 +66,9 @@ def render_stock(data: DashboardData) -> None:
         st.warning("觀察名單是空的。")
         return
     if symbol not in names:
-        st.error(f"觀察名單裡沒有代號 {symbol}。可以看的有：{'、'.join(symbols)}")
+        # 不把網址裡的代號原樣寫進訊息：訊息框會把 Markdown 排版，網址裡若藏著連結或圖片，
+        # 畫面上就會出現連到外部的東西（載入圖片會洩漏使用者的網路位址）。代號在網址列上看得到。
+        st.error(f"網址指定的代號不在觀察名單上。可以看的有：{'、'.join(symbols)}")
         return
 
     # 選單一律顯示網址指定的那一檔。網址可能不是經由選單改的（例如按了上一頁），
