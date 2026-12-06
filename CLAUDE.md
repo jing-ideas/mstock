@@ -16,8 +16,11 @@
 
 ## 指令
 
-- 一鍵基線檢查：`scripts/verify.sh`
-- 安裝、測試、啟動看板的指令：階段 1 建立專案骨架時補在這裡。
+- 一鍵基線檢查：`scripts/verify.sh`（含 ruff 靜態檢查、格式檢查與 pytest）
+- 安裝相依套件：`uv sync`
+- 測試：`uv run pytest`；格式：`uv run ruff format .`
+- 用示範資料打開看板：`uv run stockwatch dashboard --demo`
+- 驗收腳本裡啟動看板並截圖：`. scripts/demo-dashboard.sh`，用法見檔頭
 
 ## 慣例
 

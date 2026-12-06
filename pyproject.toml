@@ -1,0 +1,45 @@
+[project]
+name = "stockwatch"
+version = "0.1.0"
+description = "個人用的美股盯盤與復盤看板"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=3.1,<4",
+    "plotly>=7.1,<8",
+    "streamlit>=1.67,<2",
+    "typer>=0.16,<1",
+]
+
+[project.scripts]
+stockwatch = "stockwatch.cli:app"
+
+[dependency-groups]
+dev = [
+    "numpy>=2,<3",  # 測試與 scripts/make_demo_data.py 直接用到；執行看板時由 pandas 帶進來
+    "pytest>=8.4,<10",
+    "ruff>=0.12,<1",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stockwatch"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+# .claude/ 是審查機制的工具，不是看板的程式，有自己的測試。
+# Markdown 不交給 ruff：它會改寫文件裡的程式碼範例，例如設計方案裡的介面示意。
+extend-exclude = [".claude", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stockwatch", "demo_csv"]

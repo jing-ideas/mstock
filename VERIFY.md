@@ -10,7 +10,7 @@
 
 | 成果在哪裡 | 怎麼取得證據 | 狀態 |
 | --- | --- | --- |
-| 看板的各個頁面 | 用示範資料啟動看板，以 `.claude/skills/mr/shot.py` 逐頁截圖，`--expect-text` 指定這次新增、且該頁專有的內容 | 截圖工具與啟動服務的積木（`serve.sh`）已建立。「用示範資料啟動看板」的指令在階段 1 第一個看板 MR 建立，包住這兩個積木，並一律加上 `--streamlit` |
+| 看板的各個頁面 | 在驗收腳本裡 `. scripts/demo-dashboard.sh`，用 `demo_dashboard_start` 以示範資料啟動看板，再用 `demo_shot <網址路徑> <輸出.png> --expect-text …` 逐頁截圖。`--expect-text` 指定這次新增、且該頁專有的內容。個股頁用網址指定股票：`stock?symbol=DEMA` | 已建立。`demo_shot` 一律加 `--streamlit`，並擋下 `NaN`、`nan`、`None` |
 | `stockwatch` 各指令 | 用 `fake` 資料源實際執行，輸出存成文字檔 | 階段 1 建立 |
 | 日報與週報 | 用示範資料產出，報告檔本身就是證據 | 階段 1 建立 |
 | 資料庫裡的資料 | 各表列數與抽樣幾列的查詢結果，存成文字檔 | 階段 1 建立 |
@@ -25,7 +25,7 @@
 - 截圖寬度固定 1440。
 - `--expect-text` 是不分大小寫的子字串比對，Plotly 圖表的標題與座標軸也算在內。要挑這次新增、而且夠獨特的文字，例如新卡片的標題。互動式資料表格（`st.dataframe`）是畫出來的，裡面的字比對不到，要靠看圖。
 - 一段 `--expect-text` 要對應畫面上連續的一段字。卡片的標題與數值在網頁裡是分開的兩段：寫成「量比 1.8」比對不到；寫成「量比1.8」比對得到，但位置檢查會退回去量整張卡片，不準。標題與數值各寫一個 `--expect-text`。
-- 截圖工具預設不擋 `NaN`、`None` 這類算不出來的數字。階段 1 建立啟動看板的積木時，要讓它預設擋下。`--fail-on-text` 區分大小寫，所以 `NaN` 與 `nan` 都要列。在那之前，靠看圖。
+- 截圖工具本身預設不擋 `NaN`、`None` 這類算不出來的數字；透過 `demo_shot` 截圖時會擋（`--fail-on-text` 區分大小寫，所以 `NaN` 與 `nan` 都列了）。
 - 報告樣板等程式目錄裡的 Markdown 改過之後，成果證據要重新取得。不算程式變更的路徑列在 `.claude/mr.conf`。
 - 設計方案第 11 節的每一條驗收標準，都要在某個 MR 的成果驗收裡出現。
 
@@ -42,11 +42,12 @@
 | `.env`、資料庫、報告、執行紀錄不進版本庫 | `verify.sh` | 已建立 |
 | 檔案裡沒有寫死的金鑰 | `verify.sh`（基本防線），高風險變更另跑安全審查 | 已建立 |
 | Shell 腳本裡，變數名後面不直接接中文字 | `verify.sh`。macOS 內建的 bash 會把那個字誤當成變數名的一部分 | 已建立 |
-| 沒有下單程式碼，不連交易主機 | `verify.sh` | 已建立，有 `src/` 後生效 |
+| 沒有下單程式碼，不連交易主機 | `verify.sh` | 已生效 |
+| 看板不連到行情以外的主機 | 驗收腳本實測：啟動看板時把 `HTTP_PROXY`、`HTTPS_PROXY` 指向本機一個只記錄、不轉送的程式，觸發可能連外的情境（例如別的網站嘗試連看板），確認沒有記錄到請求；同時先確認那個程式記得到請求，否則檢查沒有意義。做法見 `docs/mr/feat-dashboard-skeleton/accept.sh`。Streamlit 已知會連外的三個地方（使用統計、電子郵件提示、查 IP）由 `stockwatch dashboard` 的啟動參數與 `serve.py` 關掉 | 已建立。新頁面若可能連外，驗收腳本要比照實測 |
 | 廠商名稱只出現在 `providers/` | `verify.sh` | 已建立，有 `src/` 後生效 |
-| 靜態檢查與格式 | `verify.sh`：ruff | 階段 1 建立專案骨架時生效 |
-| 測試全數通過 | `verify.sh`：pytest | 階段 1 生效 |
-| 測試不需要網路或金鑰 | 測試執行時封鎖網路連線 | 階段 1 建立 |
+| 靜態檢查與格式 | `verify.sh`：ruff（不含 `.claude/` 與 Markdown） | 已生效 |
+| 測試全數通過 | `verify.sh`：pytest | 已生效 |
+| 測試不需要網路或金鑰 | `tests/conftest.py` 在每個測試裡封鎖連到本機以外的連線；`test_network_is_blocked_during_tests` 確認封鎖有效 | 已建立 |
 | 用 `fake` 資料源能跑完整流程 | 端到端測試 | 階段 1 建立 |
 | 同一天執行 `daily` 兩次，資料不重複也不遺失 | 端到端測試，比對各資料表列數 | 階段 1 建立 |
 | 同樣的資料與設定，重跑得到同樣的信號 | 回放兩次，比對結果 | 階段 2 建立 |
@@ -70,6 +71,7 @@
 | `report/` 報告 | 用固定資料產出日報，與預期檔案比對 | 比對結果無差異 |
 | 設定檔驗證 | 寫錯的設定檔會得到中文錯誤訊息，並指出位置 | 指令輸出 |
 | 相依套件 | 說明為什麼需要；確認維護狀況與授權。升級 Streamlit 時，用專案的版本重跑截圖工具的測試：`SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | 寫在 MR 說明；測試輸出 |
+| 看板與指令的程式（反向檢查） | 高風險的程式（金額、指標、規則、對外連線）要做反向檢查。沒有反向檢查清單時，可以就地改壞再跑 `pytest`，但要避開兩個坑：先全部提交，改壞的檔案用執行前存下的內容還原，不要用 `git checkout` 還原（會蓋掉還沒提交的修改）；每次跑測試都設定全新、空的 `PYTHONPYCACHEPREFIX`（改壞前後檔案大小相同又在同一秒內寫入時，Python 會沿用舊的編譯結果）。驗收腳本的檢查也要有鑑別力：在 git worktree 副本裡改壞，跑完整的驗收腳本，確認它失敗；會等待的步驟要設時限，否則程式卡住時驗收腳本會一直等而不是失敗 | 每一處改壞是被哪個測試或檢查抓到的 |
 | 審查機制本身 | `mr-gate.test.sh` 與 `verify.test.sh` 全過；改了 `shot.py` 或 `serve.sh` 要跑 `.claude/skills/mr/shot.test.sh`，改了 `mutate.py` 要跑 `mutate.test.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項（一項只弄壞一處），並用 `python3 .claude/skills/mr/mutate.py` 跑過：`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/shot.mutations.json`、`.claude/skills/mr/mutate.mutations.json`、`scripts/verify.mutations.json`。這些測試與清單不在基線檢查裡，蓋章時不會自動跑 | 指令輸出 |
 
 ## 需要使用者親自驗證的事
