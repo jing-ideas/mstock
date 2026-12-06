@@ -21,9 +21,9 @@
 
 | # | 驗收標準：做完之後，在哪裡會看到什麼 | 證據 | 我實際看到的 |
 | --- | --- | --- | --- |
-| 1 | 首頁「今日復盤」：頁首寫著「示範資料（虛構，不是真實行情）」與資料最後日期；觀察名單列出四檔示範股票的名稱、最後收盤與日期；下方有連到各檔個股頁的連結 | ![首頁](feat-dashboard-skeleton/home.png) | （待填） |
-| 2 | 個股頁：用網址 `stock?symbol=DEMA` 直接打開 DEMA，看到標題「DEMA 示範甲」、頁首、換股票的選單，以及一年日線 K 線圖與成交量，紅漲綠跌，日期寫成 2026-01 這種格式 | ![DEMA 個股頁](feat-dashboard-skeleton/stock-dema.png) | （待填） |
-| 3 | 指令 `stockwatch` 的說明是中文；沒加 `--demo` 時說明目前只有示範資料，不會打開看板 | [指令的實際輸出](feat-dashboard-skeleton/cli.txt) | （待填） |
+| 1 | 首頁「今日復盤」：頁首寫著「示範資料（虛構，不是真實行情）」與資料最後日期；觀察名單列出四檔示範股票的名稱、最後收盤與日期；下方有連到各檔個股頁的連結 | ![首頁](feat-dashboard-skeleton/home.png) | 上方選單「今日復盤」「個股」，右上角沒有 Deploy 按鈕。大標題「今日復盤」，下面一行灰字「資料：示範資料（虛構，不是真實行情）｜延遲：不適用｜資料最後日期：2026-11-27（五）」。藍色提示框說明目前只有日線圖。觀察名單表格四列：DIDX 示範大盤 555.25、DEMA 示範甲 139.69、DEMB 示範乙 55.47、DEMC 示範丙 275.69，日期都是 2026-11-27（五）。表格下方「看個股的日線圖」有四個連結。畫面上沒有錯誤訊息或空白 |
+| 2 | 個股頁：用網址 `stock?symbol=DEMA` 直接打開 DEMA，看到標題「DEMA 示範甲」、頁首、換股票的選單，以及一年日線 K 線圖與成交量，紅漲綠跌，日期寫成 2026-01 這種格式 | ![DEMA 個股頁](feat-dashboard-skeleton/stock-dema.png) | 上方選單的「個股」被選取。大標題「DEMA 示範甲」，下面是同樣的頁首灰字，再下面「換一檔股票」選單顯示 DEMA 示範甲。圖表標題「DEMA 日線（近一年）」：上方是 K 線，價格在 106 到 153 之間（資料裡最低 106.28、最高 152.35），最右邊收在 140 附近，與首頁的 139.69 一致；下方是成交量長條，最高的一根超過 4,000 萬的格線（資料裡最大 5,407 萬股）。上漲紅、下跌綠，成交量的顏色跟著當天的 K 線。橫軸是 2026-01 到 2026-11，週末沒有空隙 |
+| 3 | 指令 `stockwatch` 的說明是中文；沒加 `--demo` 時說明目前只有示範資料，不會打開看板 | [指令的實際輸出](feat-dashboard-skeleton/cli.txt) | 三段輸出。`stockwatch --help`：說明「美股盯盤與復盤看板。」，指令清單有 `dashboard`。`stockwatch dashboard --help`：「打開看板。目前只有示範資料，要加 --demo。」，選項有 `--demo`、`--port`（預設 8501）、`--browser/--no-browser`。不加 `--demo`：印出「目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo」，結束碼 2。說明框的框線與 Usage、Options 等字是指令列套件本身的英文 |
 
 ## 3. 範圍
 
@@ -72,16 +72,18 @@
 
 | # | 要證明的事 | 驗證方式 | 指令或測試 | 結果與證據 |
 | --- | --- | --- | --- | --- |
-| 1 | 示範資料本身合理：日期由舊到新不重複、只有週一到週五、最低價不高於開收盤、最高價不低於開收盤、成交量為正、沒有空值 | 單元測試，四檔各跑一次 | `tests/test_fake_source.py::test_daily_bars_are_consistent` | （待填） |
-| 2 | 示範資料源讀出來的與檔案一字不差 | 用標準函式庫獨立讀檔比對日期、收盤、成交量 | `test_daily_bars_match_the_file` | （待填） |
-| 3 | 首頁的觀察名單與最後收盤正確；畫面上 DEMA 的 139.69 就是這個測試比對的數字 | AppTest 在記憶體裡執行首頁，與獨立讀檔的結果比對 | `tests/test_dashboard.py::test_home_shows_header_and_watchlist` | （待填） |
-| 4 | 個股頁畫的是網址指定的那一檔，一年的每一根都在；找不到代號時說清楚 | AppTest 帶網址參數執行個股頁，解開圖表的資料比對 | `test_stock_page_shows_the_chosen_stock`、`test_stock_page_unknown_symbol_says_so` | （待填） |
-| 5 | 紅漲綠跌，成交量的顏色跟著當天漲跌 | 單元測試 | `tests/test_charts.py::test_red_up_green_down` | （待填） |
-| 6 | 看板只綁本機、不送使用統計、沒加 `--demo` 不啟動 | 攔下啟動 Streamlit 的指令，檢查參數 | `tests/test_cli.py` | （待填） |
-| 7 | 測試不連網 | 測試裡嘗試連外，必須被擋下 | `test_network_is_blocked_during_tests` | （待填） |
-| 8 | 截圖工具在專案釘住的 Streamlit 版本上照常運作 | 截圖工具的自我測試，用專案的版本 | `SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | （待填） |
+| 1 | 示範資料本身合理：日期由舊到新不重複、只有週一到週五、最低價不高於開收盤、最高價不低於開收盤、成交量為正、沒有空值 | 單元測試，四檔各跑一次 | `tests/test_fake_source.py::test_daily_bars_are_consistent` | 四檔各 1 項，共 4 項 PASSED |
+| 2 | 示範資料源讀出來的與檔案一字不差 | 用標準函式庫獨立讀檔比對日期、收盤、成交量 | `test_daily_bars_match_the_file` | 四檔各 1 項，共 4 項 PASSED，每檔 260 根 |
+| 3 | 首頁的觀察名單與最後收盤正確；畫面上 DEMA 的 139.69 就是這個測試比對的數字 | AppTest 在記憶體裡執行首頁，與獨立讀檔的結果比對 | `tests/test_dashboard.py::test_home_shows_header_and_watchlist` | PASSED |
+| 4 | 個股頁畫的是網址指定的那一檔，一年的每一根都在；找不到代號時說清楚 | AppTest 帶網址參數執行個股頁，解開圖表的資料比對 | `test_stock_page_shows_the_chosen_stock`、`test_stock_page_unknown_symbol_says_so`、`test_stock_page_defaults_to_first_stock` | 3 項 PASSED |
+| 5 | 紅漲綠跌，成交量的顏色跟著當天漲跌 | 單元測試 | `tests/test_charts.py::test_red_up_green_down` | PASSED |
+| 6 | 看板只綁本機、不送使用統計、沒加 `--demo` 不啟動 | 攔下啟動 Streamlit 的指令，檢查參數 | `tests/test_cli.py` | 4 項 PASSED |
+| 7 | 測試不連網 | 測試裡嘗試連外，必須被擋下 | `test_network_is_blocked_during_tests` | PASSED |
+| 8 | 截圖工具在專案釘住的 Streamlit 版本上照常運作 | 截圖工具的自我測試，用專案的版本 | `SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | `截圖工具自我測試：46 項通過，0 項不符` |
 
-基線檢查：（待填）
+| 9 | 上面的測試有鑑別力：程式寫錯時會失敗 | 一次性的反向檢查：把程式逐一改壞一處、跑測試、用 git 還原。每次用全新的編譯快取，否則 Python 可能沿用改壞前的編譯結果 | 暫存區的腳本，沒有留在版本庫裡 | 11 處全部抓到，各自被為它寫的測試抓到。例如「看板綁到所有網路介面」被 `test_dashboard_demo_starts_streamlit_locally` 抓到；「首頁取到前一天的收盤」被 `test_home_shows_header_and_watchlist` 抓到；「測試的連網封鎖失效」被 `test_network_is_blocked_during_tests` 抓到。第一次跑時沒有清編譯快取，後 6 處都被同一個無關的測試「抓到」，我發現後改用全新快取重跑 |
+
+基線檢查：`scripts/verify.sh` 全部通過。新生效的幾項：「沒有下單相關程式碼，也沒有連到交易主機」「廠商名稱只出現在 providers/ 裡」「ruff 靜態檢查」「程式碼格式」「測試：24 passed」。
 
 ## 6. 這些檢查抓不到什麼
 
