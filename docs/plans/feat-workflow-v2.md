@@ -1,0 +1,214 @@
+# 方案：工作流 v2
+
+- 分支：`feat/workflow-v2`　MR 說明：`docs/mr/feat-workflow-v2.md`
+- 需求來源：使用者 2026-12-06 在對話中描述的七步工作流，以及後續的決定（見 MR 說明「範圍」）。
+
+這份是給實作者看的技術方案，每一批的段落要寫到「只看這一段加上它列出的檔案就能做完」。給使用者看的大方向在 MR 說明。
+
+## 兩份方案的取捨
+
+同一段需求，Claude（Opus 5.5）與 Gemini（agy `gemini-4-neon-xhigh`，唯讀模式）各自寫了一份方案，Claude 先寫完才讀 Gemini 的。
+
+採用 Gemini 的：
+
+- 送給 Gemini 的內容用 `git archive` 匯出已提交的檔案到暫存資料夾，在那裡讓它讀。只有進了 git 的檔案出得去，`.env`、`data/` 物理上不在場。比 Claude 原本的「檢查工作區乾淨才放行」更直接，也不受工作區狀態影響。
+- 包裝腳本分兩個子指令：`plan`（出方案）與 `review`（審一段提交範圍的差異）。
+- 技術方案另放 `docs/plans/<分支>.md`，MR 說明只放批次摘要，免得使用者被技術細節淹沒。方案也不能放進證據資料夾，關卡會把它當成多餘的檔案擋下。
+- 兩處多個 worktree 同時跑會互撞的地方：`mutate.py` 的暫存位置只依檔案的相對路徑決定；驗證審查員的說明寫死了 `$TMPDIR/recheck` 與 `$TMPDIR/audit`。
+- worktree 裡不能 `git switch main`（main 已經在主資料夾檢出）。開工與合併後的步驟要改寫。
+- 驗收腳本實測兩個 worktree：各有自己的 `.venv`、都沒有 `.env`、兩個看板同時開在不同連接埠。
+- 子代理定義：實作者固定用 Sonnet 5.5 xhigh。Claude Code 的子代理定義支援 `model` 與 `effort` 欄位（官方文件確認）。
+- 審查機制的可執行腳本與設定算 deep，工作流的說明文件算 standard。
+
+採用 Claude 的：
+
+- 關卡判斷分支時改看指令所在的資料夾。官方文件寫明：桌面版的 worktree 對話與中途切換 worktree 時，`CLAUDE_PROJECT_DIR` 指向主資料夾，只有 hook 輸入的 `cwd` 跟著 worktree 走。Gemini 方案只在文件裡禁止跨資料夾操作。
+- 判斷 Gemini 有沒有成功，不能只看結束碼與輸出是否為空。實測過：唯讀模式下它一碰到被擋的動作，這一輪就以 `SUCCESS` 結束，回覆是空的或只有一句開場白，並在結果裡列出 `denied_actions`。要檢查這一欄。提示裡也要明說它不能執行終端機指令。
+- e2e 在蓋章時強制執行：`BASELINE_CMD` 指向 `scripts/verify-full.sh`（`verify.sh` 加 `e2e.sh`），只改設定，關卡程式不用改。
+- 每個 MR 的審查統計寫在自己的 MR 說明裡，不再在 `docs/review/log.md` 的同一張表尾端加列。同時開發時，每個 MR 都在同一處加一列，幾乎必定衝突；PR 頁面出現衝突時，使用者沒辦法自己解。
+- 同步 main 用合併（`git merge origin/main`），不用 rebase，推送時才不需要強制推送。
+
+兩份都不做的：
+
+- 不讓關卡檢查「有沒有做雙方案、每批審查檔位」。這些靠 MR 說明與驗證審查員把關。
+- 不寫包裝 wtp 的第二層指令，不另建記憶系統。
+- 不單獨跑 `simplify`，併進 Opus 的審查。
+- 原始的兩份方案不進 git，這裡只留取捨。
+
+沒採用的 Gemini 提議：
+
+- 在 `mr.conf` 集中設定 Claude 的模型名稱：沒有程式會讀它，模型由子代理定義與 `mr` 技能指定。只有 agy 的模型放進 `mr.conf`，因為腳本會讀。
+- `tests/e2e/` 用 Streamlit 的 `AppTest` 寫一份快速 e2e：頁面邏輯已經在 `tests/test_dashboard.py` 用 `AppTest` 測了，再寫一份是重複。這裡的 e2e 專指從使用者實際用的指令啟動、用瀏覽器看頁面。
+- 匯出後再掃一次金鑰：只匯出已提交的檔案，而 `verify.sh` 已經擋下金鑰與 `.env` 進 git。重複的掃描不加。
+- 新增通用的 `code-reviewer` 子代理：Opus 的角度沿用內建的 `code-review` 技能；只為 quick 檔位定義一個唯讀的 Sonnet 審查員。
+
+## 共同規則（每一批的實作者都要遵守）
+
+- 先讀 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`。註解、錯誤訊息、文件一律繁體中文。
+- Shell 腳本要相容 macOS 內建的 bash 3.2（沒有關聯陣列、沒有 `${var,,}`、`mapfile`）。變數名後面不要直接接中文字，寫成 `${var}中文`。
+- 防護規則的預設方向是擋下：前提不成立（工具不存在、設定缺漏、輸入看不懂）一律失敗並說明，不安靜略過。
+- 測試裡「應該被拒絕」的情境，一律檢查拒絕的理由文字，不只看結束碼。
+- 反向檢查清單一項只弄壞一處，用 `python3 .claude/skills/mr/mutate.py <清單>` 跑過，每一項都要被抓到。
+- 這台電腦設了 `HTTP_PROXY`、`HTTPS_PROXY`（127.0.0.1:7890）。測試不得連到外面；本機的連線檢查用 `curl --noproxy '*'`。
+- 啟動的背景程式（看板、記錄器）結束時一定要關掉。
+- 做完跑 `scripts/verify.sh`，全部通過才算完成。不要推送，不要切換分支。
+
+## 批次
+
+| 批 | 內容 | 檔位 |
+| --- | --- | --- |
+| 1 | Gemini 的唯讀包裝 `consult-agy.sh` | deep |
+| 2 | 既有機制在多個 worktree 下正常運作：關卡改看指令所在的資料夾、反向檢查的暫存位置 | deep |
+| 3 | wtp 設定、累積的 e2e、蓋章時跑 e2e | deep |
+| 4 | `mr` 技能：新流程、MR 說明樣板、方案樣板 | standard |
+| 5 | 子代理與規則文件：實作者、quick 審查員、驗證審查員的批次模式、REVIEW／VERIFY／CLAUDE、審查紀錄 | standard |
+
+先做批次 1，後面的批次就能用它請 Gemini 審查。
+
+### 批次 1：`consult-agy.sh`
+
+新增 `.claude/skills/mr/consult-agy.sh`、`.claude/skills/mr/consult-agy.test.sh`、`.claude/skills/mr/consult-agy.mutations.json`；修改 `.claude/mr.conf`。
+
+用法：
+
+```
+consult-agy.sh plan   <提示檔> <輸出檔>
+consult-agy.sh review <基準提交> <輸出檔> [補充說明檔]
+```
+
+在版本庫裡任何位置執行，作用在目前的 `HEAD`。
+
+步驟：
+
+1. 找到版本庫根目錄（不在版本庫裡就失敗），載入 `.claude/mr.conf`。`AGY_MODEL` 沒設或是空的就失敗。`agy` 找不到就失敗，訊息裡寫「找不到 agy」。
+2. 用 `mktemp -d` 建暫存資料夾，`trap` 在結束時（成功或失敗）刪掉。用 `git archive HEAD | tar -x -C <暫存資料夾>` 匯出已提交的檔案。不複製工作區、不帶 `.git`。
+3. 組提示：
+   - `plan`：提示檔的內容。
+   - `review`：基準提交要是有效的提交，否則失敗。把 `git diff <基準>..HEAD` 存成暫存資料夾裡的 `REVIEW-DIFF.patch`。提示是固定的審查指示：依 `REVIEW.md` 的標準只審這段差異；每個發現附檔案、行號、在什麼情境下出錯、嚴重度（重要／小問題／既有問題）；第一句先寫數量，沒有發現就說「沒有發現」。有補充說明檔就接在後面（例如這一批的方案段落）。
+   - 兩種都在最後加上固定的工具限制：「你在唯讀模式下執行：不能執行任何終端機指令（會被拒絕，這一輪會中斷），也不能寫檔。只用讀檔、列目錄、搜尋檔案內容的工具。」
+4. 在暫存資料夾裡執行：`agy -p "<提示>" --model "$AGY_MODEL" --mode plan --output-format stream-json --print-timeout "${AGY_TIMEOUT:-1800}s"`。標準輸出存進暫存資料夾外的另一個暫存檔。
+5. 用 `python3 -I` 解析輸出（每行一個 JSON 事件）。以下任何一項不成立就失敗，並寫明是哪一項：
+   - `agy` 的結束碼是 0。
+   - 有一個 `"event": "result"` 的事件。
+   - 它的 `result.status` 是 `SUCCESS`。
+   - `result.denied_actions` 不存在或是空的。有的話列出被擋的動作名稱，訊息裡寫「被拒絕」。
+   - `result.response` 去掉空白後不是空的。
+6. 成功時把 `result.response` 寫進輸出檔，印一行摘要（模型、讀了幾個檔案、花了幾秒）。
+
+`.claude/mr.conf` 加上：
+
+```
+# 第二意見用的外部模型（agy）。consult-agy.sh 讀取。
+AGY_MODEL="gemini-4-neon-xhigh"
+```
+
+測試 `consult-agy.test.sh`（不連網）：在暫存資料夾建一個版本庫，裡面有已提交的檔案、被忽略的 `.env` 與 `data/x.db`、沒追蹤的 `notes.txt`，以及自己的 `.claude/mr.conf`。在 `PATH` 最前面放一個假的 `agy`：把收到的參數、所在資料夾、所在資料夾的檔案清單寫進記錄檔，再依環境變數 `FAKE_AGY` 吐出預錄的 stream-json。情境：
+
+1. `plan` 正常：結束碼 0，輸出檔就是預錄的回覆；參數含 `--mode plan`、`--model <設定的模型>`、`--output-format stream-json`；所在資料夾不是版本庫本身；檔案清單有已提交的檔案，沒有 `.env`、`data/`、`notes.txt`、`.git`。
+2. `review` 正常：提交 C1、C2 之後 `review C1`，假 agy 看到的 `REVIEW-DIFF.patch` 有 C2 的改動、沒有 C1 的改動。
+3. 有 `denied_actions`：失敗，理由含「被拒絕」與動作名稱。
+4. `status` 不是 `SUCCESS`：失敗並寫明。
+5. 回覆是空的：失敗並寫明。
+6. 沒有 `result` 事件（輸出到一半就斷了）：失敗並寫明。
+7. 假 agy 結束碼不是 0：失敗並寫明。
+8. `PATH` 上沒有 agy：失敗，理由含「找不到 agy」。
+9. `mr.conf` 沒有 `AGY_MODEL`：失敗並寫明。
+10. 不在版本庫裡執行：失敗並寫明。
+11. `review` 的基準不是有效的提交：失敗並寫明。
+12. 成功與失敗之後，暫存資料夾都被刪掉。做法：假 agy 把自己所在的資料夾路徑寫進記錄檔，事後檢查它不存在。
+
+輸出格式比照 `.claude/hooks/mr-gate.test.sh`：每項不符印一行含「不符」的說明，最後一行是「通過 N 項，不符 M 項」之類的總結，有不符就以非 0 結束。
+
+反向檢查清單 `consult-agy.mutations.json`（格式照 `.claude/skills/mr/mutate.mutations.json`），至少：拿掉 `--mode plan`；不檢查 `denied_actions`；不檢查 `status`；不檢查回覆是否為空；不檢查 `agy` 的結束碼；改成複製整個工作區而不是 `git archive`；不刪暫存資料夾；`AGY_MODEL` 空的也放行。
+
+驗證：`bash .claude/skills/mr/consult-agy.test.sh` 全過；反向檢查每項都被抓到；用真的 agy 跑一次 `plan` 和一次 `review`（需要網路，結果不固定，只記在 MR 說明，不放進驗收腳本）。
+
+### 批次 2：既有機制在多個 worktree 下正常運作
+
+修改 `.claude/hooks/mr-gate.sh`、`.claude/hooks/mr-gate.test.sh`、`.claude/hooks/mr-gate.mutations.json`、`.claude/skills/mr/mutate.py`、`.claude/skills/mr/mutate.test.sh`、`.claude/skills/mr/mutate.mutations.json`。
+
+1. 關卡 `hook()` 目前是 `enter_repo "${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}" || exit 0`。改成先用 hook 輸入的 `cwd`；`cwd` 是空的或不在任何版本庫裡，才退回 `CLAUDE_PROJECT_DIR`，再退回 `$PWD`。加註解說明原因：桌面版的 worktree 對話與中途切換 worktree 時，`CLAUDE_PROJECT_DIR` 仍指向主資料夾，只有 `cwd` 跟著指令走。
+   測試新增一個可以分別指定 `cwd` 與 `CLAUDE_PROJECT_DIR` 的 `decide` 版本，並在測試用的版本庫建一個連結的 worktree（分支 `feat/wt`）。情境：
+   - 對話在主資料夾（在 main 上）啟動，指令在 worktree 執行 `git commit -m x`：放行。
+   - 同上，執行 `gh pr create`，`feat/wt` 沒蓋章：擋下，理由含「feat/wt」。
+   - 在 worktree 裡蓋章之後，同上的 `gh pr create`：放行（蓋章紀錄在各 worktree 共用的位置）。
+   - 對話在 worktree 啟動，指令在主資料夾（main）執行 `git commit -m x`：擋下，理由含「不要直接在 main 上提交」。
+   - `cwd` 不在任何版本庫裡、`CLAUDE_PROJECT_DIR` 是主資料夾（main）：`git commit -m x` 擋下。
+   反向檢查清單加一項：改回 `CLAUDE_PROJECT_DIR` 優先。
+2. `mutate.py` 的 `scratch_base(spec)` 只拿 `spec["source"]` 算雜湊，兩個 worktree 同時對同一個檔案跑反向檢查時會搶同一個鎖，第二個會說「另一個反向檢查正在對…執行」並結束。改成 `scratch_base(root, spec)`，雜湊 `f"{root.resolve()}:{spec['source']}"`；呼叫處傳入 `root`。保留「同一個位置重複使用」的設計（docstring 有說明原因）。
+   測試：兩份不同位置的版本庫副本，同時對同名的檔案跑 `mutate.py`（測試指令會停 2 秒，確保時間重疊），兩個都要成功。反向檢查清單加一項：雜湊不含 `root`。
+
+驗證：`bash .claude/hooks/mr-gate.test.sh`、`bash .claude/skills/mr/mutate.test.sh` 全過；兩份反向檢查清單全部被抓到。
+
+### 批次 3：wtp、e2e、蓋章時跑 e2e
+
+新增 `.wtp.yml`、`scripts/e2e.sh`、`scripts/e2e.test.sh`、`tests/e2e/dashboard-demo.sh`、`scripts/verify-full.sh`；修改 `.claude/mr.conf`。
+
+1. `.wtp.yml`：
+
+   ```yaml
+   version: "1.0"
+   defaults:
+     base_dir: "../mstock-worktrees"
+   hooks:
+     post_create:
+       - type: command
+         command: "uv sync --frozen --quiet"
+   ```
+
+   檔頭註解說明：不複製也不連結任何檔案。`.env` 與真實資料只留在主資料夾，worktree 一律用示範資料開發。已實測：v2.11.1 用這份設定建立的 worktree 有 `.venv`、沒有 `.env`，`wtp remove --with-branch` 會一併刪掉分支。
+2. `tests/e2e/dashboard-demo.sh`：第一個 e2e 案例，介面是 `bash tests/e2e/<案例>.sh <暫存資料夾>`。內容取自 `docs/mr/feat-dashboard-skeleton/accept.sh` 第三、四段：載入 `scripts/demo-dashboard.sh`，用 `demo_dashboard_start` 啟動示範看板，`demo_shot` 拍首頁與個股頁，`--expect-text` 用同樣的文字；然後關掉看板，確認紀錄裡沒有 `Traceback`、`Error`、`Exception`。截圖寫進暫存資料夾。
+3. `scripts/e2e.sh [案例資料夾]`（預設 `tests/e2e`）：依檔名排序逐一執行 `*.sh`，每個給一個新的 `mktemp -d`，結束後刪掉。每個案例印「通過」或「失敗」與名稱；失敗時印出該案例最後 20 行輸出。一個案例都沒有就失敗（「沒有任何 e2e 案例」）。全部通過時最後一行是「e2e：N 個案例全部通過」。
+4. `scripts/e2e.test.sh`：用暫存的案例資料夾測 `e2e.sh`：沒有案例時失敗且理由正確；一個會失敗的案例讓整體失敗，輸出有它的名稱；兩個都通過時成功，最後一行正確；資料夾不存在時失敗。
+5. `scripts/verify-full.sh`：先跑 `scripts/verify.sh`，再跑 `scripts/e2e.sh`，任何一個失敗就失敗。檔頭寫明：這是蓋章時跑的完整檢查；平常開發跑 `verify.sh` 就好。
+6. `.claude/mr.conf`：`BASELINE_CMD="scripts/verify-full.sh"`，附註解。
+
+驗證：`bash scripts/e2e.test.sh` 全過；`scripts/e2e.sh` 通過；在暫存副本裡把首頁的「觀察名單」改掉，`scripts/e2e.sh` 要失敗；在暫存的複本裡用 `wtp` 建兩個 worktree，各有 `.venv`、都沒有 `.env`，兩個看板同時啟動在不同連接埠（寫進驗收腳本）。
+
+### 批次 4：`mr` 技能
+
+修改 `.claude/skills/mr/SKILL.md`、`.claude/skills/mr/mr-template.md`；新增 `.claude/skills/mr/plan-template.md`。
+
+`SKILL.md` 改成下面的流程，其餘既有的原則與細節（證據、關卡、處置分類、三輪上限、合併規則）保留：
+
+- **角色**：主對話（Opus 5.5）負責方案、拆批、檢查實作者的結果、處理發現、寫 MR 說明；`batch-implementer`（Sonnet 5.5 xhigh）負責每一批的實作；審查者見檔位表。
+- **A 開工**：
+  - 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料；不在主資料夾寫程式。
+  - 開新功能：在主資料夾 `git pull --ff-only origin main`，`wtp add -b <類型>/<名稱> main`，再到新的終端機 `cd "$(wtp cd <類型>/<名稱>)" && claude`。一個 worktree 一個對話。
+  - 已經在 worktree 裡時，不要 `git switch main`（main 在主資料夾檢出，git 不允許）。
+  - **雙方案**：把使用者的原話加上要讀的檔案，寫成一份提示；Claude 寫自己的方案，同時用 `consult-agy.sh plan` 請 Gemini 出一份。Claude 先寫完自己的再讀 Gemini 的。合併寫進 `docs/plans/<分支>.md`（樣板 `plan-template.md`），含「兩份方案的取捨」。原始的兩份不進 git。
+  - **拆批**：每批一件事，寫明檔案、做法、驗證、檔位。每批的段落要讓實作者只看它就能做完。非測試程式碼每批以 150–300 行為目標。
+  - MR 說明、驗收腳本、驗證計畫照舊，MR 說明多一節「批次」摘要。
+- **B 逐批**：
+  1. 用 `batch-implementer` 實作這一批（交給它方案路徑與批號）。回來後主對話對照方案看差異、跑 `scripts/verify.sh`，提交這一批（一批一個提交，修正另外提交）。
+  2. 這一批有看得見的變化，就擴充驗收腳本，執行 `.claude/hooks/mr-gate.sh evidence`，用 Read 打開每張截圖與輸出。
+  3. 依檔位審查，範圍是 `<這批的起點>..HEAD`，審查者同時啟動：
+     - deep：`code-review xhigh <範圍>`、`consult-agy.sh review <起點>`、`security-review`、`verification-auditor`（批次模式，含反向檢查）
+     - standard：`code-review xhigh <範圍>`、`consult-agy.sh review <起點>`、`verification-auditor`（批次模式）
+     - quick：`quick-reviewer`
+     一批同時有不同檔位的檔案時，取最高的。
+  4. 處理發現（分類照舊），修正後只審新的差異。每批最多三輪。
+- **C 收尾**：`git fetch origin` 後 `git merge origin/main`（不 rebase）；有衝突先解。重新取得證據；`verification-auditor` 跑一次最終模式（只看整份 MR 說明的聲明、範圍與盲區）；MR 說明完成；把以後仍要成立的檢查收進 `tests/e2e/`；`mark`（會跑 `verify-full.sh`，包含 e2e）；推送、開 PR。
+- **合併之後**：回主資料夾 `git pull --ff-only origin main`，`wtp remove --with-branch <分支>`。
+- `security-review` 需要 `origin/HEAD`：執行一次 `git remote set-head origin -a`。這個參照所有 worktree 共用，不要刪。
+- MR 說明的「風險等級」照填低／中／高（關卡要檢查），對應：任何一批是 deep 就是高，否則有 standard 就是中，否則是低。
+
+`mr-template.md`：頭部加「方案：`docs/plans/<分支>.md`」；新增「批次」一節（批｜內容｜檔位｜提交｜審查結果）；「自審結果」最後加一行審查統計（原本寫在 `docs/review/log.md` 的那一列：輪數、發現數、處置、寫回機制的改進）。關卡要求的章節名稱不能改。
+
+`plan-template.md`：需求來源、兩份方案的取捨、共同規則、批次表與每批段落（檔案、做法、驗證、檔位）。
+
+驗證：這個 MR 自己的 MR 說明照新樣板寫，最後由關卡的 `mark` 檢查；文件裡提到的每個檔案與指令都存在。
+
+### 批次 5：子代理與規則文件
+
+新增 `.claude/agents/batch-implementer.md`、`.claude/agents/quick-reviewer.md`；修改 `.claude/agents/verification-auditor.md`、`REVIEW.md`、`VERIFY.md`、`CLAUDE.md`、`docs/review/log.md`。
+
+- `batch-implementer.md`：`model: sonnet`、`effort: xhigh`。輸入是方案路徑與批號。只做這一批；遵守方案的「共同規則」；測試的預期值要獨立算出來；做完跑 `scripts/verify.sh`；不提交、不推送、不切換分支、不碰主資料夾；回報改了哪些檔案、跑了哪些驗證與結果、沒做到的事。
+- `quick-reviewer.md`：`model: sonnet`、`effort: xhigh`、`tools: Read, Grep, Glob`（不給 Bash，確保不會改檔）。輸入是提交範圍；呼叫者把 `git diff` 存成檔案交給它。依 `REVIEW.md` 回報。
+- `verification-auditor.md`：加兩種模式。批次模式：呼叫者給提交範圍與這一批的驗收項，只核對這些。最終模式：只看整份 MR 說明的聲明、範圍與「這些檢查抓不到什麼」，批次模式已核對過且之後沒改動的證據不重做。暫存位置一律用 `mktemp -d`，不要用固定的 `$TMPDIR/recheck`、`$TMPDIR/audit`，因為同時有好幾個對話在跑。
+- `REVIEW.md`：「高風險路徑」拆成兩層。審查機制的可執行腳本與設定（`.claude/hooks/`、`.claude/settings.json`、`.claude/mr.conf`、`.claude/skills/**` 裡的程式、`scripts/verify*.sh`、`scripts/e2e*.sh`、`.wtp.yml`）是 deep；工作流的說明文件（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、技能與子代理的說明）至少 standard，不能用 quick。加一張檔位與審查者的對照表。
+- `VERIFY.md`：登記 `consult-agy.sh`、`scripts/e2e.sh` 與 `tests/e2e/`（怎麼加案例；能用 pytest 跑的端到端，例如指令配 `fake` 資料源，放進 `tests/` 跟著 `verify.sh` 跑；要啟動看板與瀏覽器的才放 `tests/e2e/*.sh`）、`verify-full.sh` 在蓋章時跑、worktree 的注意事項（`.env` 只在主資料夾、連接埠自動挑選、各 worktree 有自己的 `.venv`）。「審查機制本身」那一列加上新的測試與反向檢查清單。
+- `CLAUDE.md`：工作流程一節改成新流程的摘要（開新功能的兩行指令、主資料夾的角色、模型分工、合併後清理）；指令一節加 `scripts/e2e.sh`、`scripts/verify-full.sh`。
+- `docs/review/log.md`：說明每個 MR 的審查統計改寫在 MR 說明的「自審結果」，這張表保留舊紀錄、不再新增；跨 MR 的「反覆出現的問題」「逃逸問題」「待辦」照舊。待辦加上這次新增的已知限制。
+
+驗證：文件裡提到的每個檔案、指令、子代理都存在；改過子代理定義後，啟動時先請它回報自己的模型與工具，確認是新版。
