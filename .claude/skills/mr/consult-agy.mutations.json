@@ -150,11 +150,20 @@
       ]
     },
     {
-      "name": "工具步驟停在 ACTIVE 也放行",
+      "name": "步驟沒有正常結束也放行",
       "replace": [
         [
-          "if state not in (\"DONE\", \"ERROR\"):",
+          "if state not in allowed_final:",
           "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "非工具步驟以 ERROR 結束也放行",
+      "replace": [
+        [
+          "allowed_final = (\"DONE\", \"ERROR\") if step_type == \"tool\" else (\"DONE\",)",
+          "allowed_final = (\"DONE\", \"ERROR\")"
         ]
       ]
     },
@@ -162,89 +171,62 @@
       "name": "工具步驟沒有 step_index 也放行",
       "replace": [
         [
-          "if tool_without_index:",
+          "if no_index:",
           "if False:"
         ]
       ]
     },
     {
-      "name": "工具步驟以最先出現的狀態為準",
+      "name": "不認得的 step_type 也放行",
       "replace": [
         [
-          "tool_steps[index] = (step.get(\"state\"), step.get(\"tool_name\"))",
-          "tool_steps.setdefault(index, (step.get(\"state\"), step.get(\"tool_name\")))"
-        ]
-      ]
-    },
-    {
-      "name": "不檢查結尾記號",
-      "replace": [
-        [
-          "if lines[-1].strip() != marker:",
+          "if step_type not in KNOWN_STEP_TYPES:",
           "if False:"
         ]
       ]
     },
     {
-      "name": "結尾記號出現在回覆裡任何位置都算",
+      "name": "不認得的 state 也放行",
       "replace": [
         [
-          "if lines[-1].strip() != marker:",
-          "if marker not in response:"
-        ]
-      ]
-    },
-    {
-      "name": "輸出檔留著結尾記號",
-      "replace": [
-        [
-          "body = \"\\n\".join(lines[:-1]).rstrip()",
-          "body = \"\\n\".join(lines).rstrip()"
-        ]
-      ]
-    },
-    {
-      "name": "回覆只有結尾記號也放行",
-      "replace": [
-        [
-          "if not body.strip():",
+          "if state not in KNOWN_STATES:",
           "if False:"
         ]
       ]
     },
     {
-      "name": "提示不要求結尾記號",
+      "name": "step_update 的內容不是物件也放行",
       "replace": [
         [
-          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\"",
-          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\""
+          "if not isinstance(step, dict):",
+          "if False:"
         ]
       ]
     },
     {
-      "name": "提示不加工具限制",
+      "name": "不檢查 init 宣稱的模型",
       "replace": [
         [
-          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\"",
-          "prompt=\"${prompt}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\""
+          "if init_model is not None and init_model != model:",
+          "if False:"
         ]
       ]
     },
     {
-      "name": "摘要把出錯的步驟也算進工具呼叫",
+      "name": "摘要把沒結束的工具步驟也算進去",
       "replace": [
         [
-          "tool_total = sum(1 for state, _ in tool_steps.values() if state == \"DONE\")",
-          "tool_total = sum(1 for state, _ in tool_steps.values() if state in (\"DONE\", \"ERROR\"))"
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\" and state == \"DONE\")",
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\")"
         ]
       ]
     },
     {
-      "name": "摘要把非工具的步驟也算進工具呼叫",
+      "name": "摘要把非工具步驟也算進工具呼叫",
       "replace": [
         [
-          "elif step.get(\"step_type\") == \"tool\":",
-          "elif True:"
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\" and state == \"DONE\")",
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if state == \"DONE\")"
         ]
       ]
     },
@@ -252,8 +234,8 @@
       "name": "摘要的讀檔次數把所有工具都算進去",
       "replace": [
         [
-          "state == \"DONE\" and name in READ_TOOLS)",
-          "state == \"DONE\" and True)"
+          "and name in READ_TOOLS\n)",
+          "and True\n)"
         ]
       ]
     },
@@ -267,11 +249,29 @@
       ]
     },
     {
-      "name": "改成複製整個工作區，不用 git archive",
+      "name": "已提交的檔案裡有符號連結也放行",
       "replace": [
         [
-          "git -C \"$root\" archive HEAD | tar -x -C \"$tree\"",
-          "cp -R \"$root/.\" \"$tree\""
+          "120000) die \"已提交的檔案裡有符號連結，不送出：${path}\" ;;",
+          "120000) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "已提交的內容含子模組也放行",
+      "replace": [
+        [
+          "160000) die \"已提交的內容含子模組，不支援：${path}\" ;;",
+          "160000) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "100755 不設可執行權限",
+      "replace": [
+        [
+          "[ \"$entry_mode\" != 100755 ] || chmod -- +x \"$dest\"",
+          ":"
         ]
       ]
     },
@@ -279,17 +279,8 @@
       "name": "匯出的不是目前的 HEAD",
       "replace": [
         [
-          "git -C \"$root\" archive HEAD |",
-          "git -C \"$root\" archive HEAD~1 |"
-        ]
-      ]
-    },
-    {
-      "name": "agy 在版本庫本身執行，不是在匯出的資料夾",
-      "replace": [
-        [
-          "( cd \"$tree\" && exec env -i",
-          "( cd \"$root\" && exec env -i"
+          "git -C \"$root\" ls-tree -r -z HEAD > \"$listing\"",
+          "git -C \"$root\" ls-tree -r -z HEAD~1 > \"$listing\""
         ]
       ]
     },
@@ -303,145 +294,28 @@
       ]
     },
     {
-      "name": "已提交的檔案裡有符號連結也放行",
+      "name": "拿掉 --text（-diff 屬性會讓差異變成二進位訊息）",
       "replace": [
         [
-          "[ -z \"$links\" ] || die \"已提交的檔案裡有符號連結，不送出（$(printf '%s' \"$links\" | tr '\\n' ' ')）。\"",
-          ":"
+          "diff --text --no-color --no-ext-diff --no-textconv",
+          "diff --no-color --no-ext-diff --no-textconv"
         ]
       ]
     },
     {
-      "name": "提示檔與補充說明檔以外的環境變數也給 agy（拿掉 env -i）",
+      "name": "差異改成對工作區（含未提交的修改），不是對 HEAD",
       "replace": [
         [
-          "exec env -i \"${agy_env[@]}\" \"$agy_bin\"",
-          "exec \"$agy_bin\""
+          "\"${base_sha}..HEAD\" -- \\",
+          "\"${base_sha}\" -- \\"
         ]
       ]
     },
     {
-      "name": "環境變數的允許清單少了 HTTPS_PROXY",
+      "name": "review 沒有差異也照審",
       "replace": [
         [
-          "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do",
-          "HTTP_PROXY http_proxy https_proxy; do"
-        ]
-      ]
-    },
-    {
-      "name": "環境變數的允許清單少了 HOME",
-      "replace": [
-        [
-          "for name in HOME USER LOGNAME PATH",
-          "for name in USER LOGNAME PATH"
-        ]
-      ]
-    },
-    {
-      "name": "不補本機位址的 NO_PROXY",
-      "replace": [
-        [
-          "agy_env=(\"NO_PROXY=${NO_PROXY:+${NO_PROXY},}${no_proxy_local}\")",
-          "agy_env=(\"A_PLACEHOLDER=1\")"
-        ]
-      ]
-    },
-    {
-      "name": "蓋掉環境裡原有的 NO_PROXY",
-      "replace": [
-        [
-          "agy_env=(\"NO_PROXY=${NO_PROXY:+${NO_PROXY},}${no_proxy_local}\")",
-          "agy_env=(\"NO_PROXY=${no_proxy_local}\")"
-        ]
-      ]
-    },
-    {
-      "name": "AGY_MODEL 空的也放行",
-      "replace": [
-        [
-          "  *) die \"${conf} 沒有設定 AGY_MODEL，或它是空的、開頭不是英數字。\" ;;",
-          "  *) : ;;"
-        ]
-      ]
-    },
-    {
-      "name": "AGY_MODEL 以 - 開頭也放行",
-      "replace": [
-        [
-          "case \"$model\" in\n  [A-Za-z0-9]*) ;;",
-          "case \"$model\" in\n  ?*) ;;"
-        ]
-      ]
-    },
-    {
-      "name": "AGY_MODEL 的字元不驗證",
-      "replace": [
-        [
-          "*[!A-Za-z0-9._:/@-]*) die \"${conf} 的 AGY_MODEL 含有不允許的字元：只能用英數字與 . _ : / @ -\" ;;",
-          "*[!A-Za-z0-9._:/@-]*) : ;;"
-        ]
-      ]
-    },
-    {
-      "name": "環境變數裡的 AGY_MODEL 也算數",
-      "replace": [
-        [
-          "unset AGY_MODEL MAIN_BRANCH",
-          "unset MAIN_BRANCH"
-        ]
-      ]
-    },
-    {
-      "name": "設定檔中途出錯也當成讀成功（拿掉 -e）",
-      "replace": [
-        [
-          "conf_out=$(\"$BASH\" -eu -c '",
-          "conf_out=$(\"$BASH\" -u -c '"
-        ]
-      ]
-    },
-    {
-      "name": "設定檔的值有控制字元也放行",
-      "replace": [
-        [
-          "*[[:cntrl:]]*) exit 1 ;;",
-          "*[[:cntrl:]]*) : ;;"
-        ]
-      ]
-    },
-    {
-      "name": "不檢查設定檔讀不讀得到",
-      "replace": [
-        [
-          "[ -r \"$conf\" ] || die \"沒有讀取 ${conf} 的權限。\"",
-          ":"
-        ]
-      ]
-    },
-    {
-      "name": "找不到 agy 時安靜略過",
-      "replace": [
-        [
-          "agy_bin=$(command -v agy 2>/dev/null) || die \"找不到 agy，PATH 上沒有這個指令。\"",
-          "agy_bin=$(command -v agy 2>/dev/null) || agy_bin=/nonexistent/agy"
-        ]
-      ]
-    },
-    {
-      "name": "不在版本庫裡也放行",
-      "replace": [
-        [
-          "root=$(git rev-parse --show-toplevel 2>/dev/null) || die \"這裡不在 git 版本庫裡，沒有可以匯出的已提交檔案。\"",
-          "root=$(git rev-parse --show-toplevel 2>/dev/null) || root=."
-        ]
-      ]
-    },
-    {
-      "name": "版本庫沒有任何提交也放行",
-      "replace": [
-        [
-          "git -C \"$root\" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 \\\n  || die \"版本庫還沒有任何提交，沒有可以匯出的內容。\"",
+          "[ -s \"$tree/REVIEW-DIFF.patch\" ] || die \"基準「${base}」與 HEAD 之間沒有任何差異，沒有東西可審。\"",
           ":"
         ]
       ]
@@ -465,65 +339,11 @@
       ]
     },
     {
-      "name": "review 沒有差異也照審",
+      "name": "MAIN_BRANCH 開頭不驗證",
       "replace": [
         [
-          "[ -s \"$tree/REVIEW-DIFF.patch\" ] || die \"基準「${base}」與 HEAD 之間沒有任何差異，沒有東西可審。\"",
-          ":"
-        ]
-      ]
-    },
-    {
-      "name": "review 的差異範圍只取最後一個提交",
-      "replace": [
-        [
-          "\"${base_sha}..HEAD\" --",
-          "\"HEAD~1..HEAD\" --"
-        ]
-      ]
-    },
-    {
-      "name": "補充說明檔不附上",
-      "replace": [
-        [
-          "prompt=\"${prompt}\"$'\\n\\n'\"補充說明：\"$'\\n'\"$(cat -- \"$extra_file\")\"",
-          "prompt=\"${prompt}\""
-        ]
-      ]
-    },
-    {
-      "name": "審查規則取自被審的 HEAD，不是主分支",
-      "replace": [
-        [
-          "git -C \"$root\" cat-file blob \"${main_sha}:${name}\" >",
-          "git -C \"$root\" cat-file blob \"HEAD:${name}\" >"
-        ]
-      ]
-    },
-    {
-      "name": "主分支上沒有 REVIEW.md 也放行",
-      "replace": [
-        [
-          "[ \"$(git -C \"$root\" cat-file -t \"${main_sha}:REVIEW.md\" 2>/dev/null || true)\" = blob ] \\\n    || die \"主分支「${main_branch}」上沒有 REVIEW.md，沒有審查標準可用。\"",
-          ":"
-        ]
-      ]
-    },
-    {
-      "name": "MAIN_BRANCH 不讀設定，永遠用 main",
-      "replace": [
-        [
-          "main_branch=${main_branch:-main}",
-          "main_branch=main"
-        ]
-      ]
-    },
-    {
-      "name": "找不到主分支時退回用 HEAD",
-      "replace": [
-        [
-          "main_sha=$(git -C \"$root\" rev-parse --verify --quiet \"refs/heads/${main_branch}^{commit}\" 2>/dev/null) \\\n    || die \"找不到主分支「${main_branch}」（要是本機分支，可以在 ${conf} 用 MAIN_BRANCH 指定），不知道審查規則該取哪一版。\"",
-          "main_sha=HEAD"
+          "  [A-Za-z0-9]*) ;;\n    *) die \"${conf} 的 MAIN_BRANCH 開頭不是英數字：「${main_branch}」\" ;;",
+          "  ?*) ;;\n    *) die \"${conf} 的 MAIN_BRANCH 開頭不是英數字：「${main_branch}」\" ;;"
         ]
       ]
     },
@@ -537,7 +357,61 @@
       ]
     },
     {
-      "name": "已提交的檔案裡已有 _rules-from-main 也放行",
+      "name": "MAIN_BRANCH 不讀設定，永遠用 main",
+      "replace": [
+        [
+          "main_branch=${main_branch:-main}",
+          "main_branch=main"
+        ]
+      ]
+    },
+    {
+      "name": "不優先讀 origin，永遠用本機分支",
+      "replace": [
+        [
+          "main_ref=\"refs/remotes/origin/${main_branch}\"",
+          "main_ref=\"refs/heads/${main_branch}\""
+        ]
+      ]
+    },
+    {
+      "name": "找不到主分支時退回用 HEAD",
+      "replace": [
+        [
+          "main_sha=$(git -C \"$root\" rev-parse --verify --quiet \"${main_ref}^{commit}\" 2>/dev/null) \\\n      || die \"找不到主分支「${main_branch}」（找過 refs/remotes/origin/${main_branch} 與 refs/heads/${main_branch}；要是本機分支，可以在 ${conf} 用 MAIN_BRANCH 指定），不知道審查規則該取哪一版。\"",
+          "main_sha=$(git -C \"$root\" rev-parse HEAD)"
+        ]
+      ]
+    },
+    {
+      "name": "主分支上沒有 REVIEW.md 也放行",
+      "replace": [
+        [
+          "[ \"$found_review\" -eq 1 ] \\\n    || die \"主分支「${main_branch}」（${main_ref_label}）上沒有 REVIEW.md，沒有審查標準可用。\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "只收 REVIEW.md，根目錄下其他 .md 不收",
+      "replace": [
+        [
+          "      *.md)\n        [ \"$objtype\" = blob ] || continue\n        printf '%s\\0' \"$name\" >> \"$rules_names\"\n        [ \"$name\" != REVIEW.md ] || found_review=1\n        ;;",
+          "      REVIEW.md)\n        [ \"$objtype\" = blob ] || continue\n        printf '%s\\0' \"$name\" >> \"$rules_names\"\n        found_review=1\n        ;;"
+        ]
+      ]
+    },
+    {
+      "name": "根目錄的目錄（不是檔案）也當成規則收進去",
+      "replace": [
+        [
+          "[ \"$objtype\" = blob ] || continue",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "已提交的檔案裡已經有 _rules-from-main 也放行",
       "replace": [
         [
           "[ ! -e \"$tree/_rules-from-main\" ] && [ ! -L \"$tree/_rules-from-main\" ] \\\n    || die \"已提交的檔案裡已經有 _rules-from-main，會和主分支的審查規則混在一起。\"",
@@ -550,7 +424,79 @@
       "replace": [
         [
           "審查標準以 _rules-from-main/ 裡的版本為準：",
-          "審查標準以 REVIEW.md 為準："
+          "審查標準："
+        ]
+      ]
+    },
+    {
+      "name": "補充說明檔不附上",
+      "replace": [
+        [
+          "prompt=\"${prompt}\"$'\\n\\n'\"補充說明：\"$'\\n'\"$(cat -- \"$extra_file\")\"",
+          "prompt=\"${prompt}\""
+        ]
+      ]
+    },
+    {
+      "name": "提示檔是符號連結也收",
+      "replace": [
+        [
+          "[ ! -L \"$file\" ] || die \"${label}不能是符號連結，不送出：${file}\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "改成 cd（不是 cd -P），符號連結可能騙過去",
+      "replace": [
+        [
+          "real_dir=$(cd -P -- \"$dir\" 2>/dev/null && pwd -P)",
+          "real_dir=$(cd -- \"$dir\" 2>/dev/null && pwd -P)"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查是否在暫存資料夾底下",
+      "replace": [
+        [
+          "[ \"$ok\" -eq 1 ] || die \"${label}不在暫存資料夾裡，不送出：${file}（提示檔與補充說明檔要放在 \\${TMPDIR:-/tmp} 這類系統暫存資料夾底下；版本庫裡的檔案不能當提示檔，要給 Gemini 看版本庫的內容，讓它在工作資料夾裡自己讀）\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查是否在 git 版本庫裡",
+      "replace": [
+        [
+          "if git -C \"$real_dir\" rev-parse --git-dir >/dev/null 2>&1; then\n    die \"${label}所在的資料夾在 git 版本庫裡（含裸版本庫），不送出：${file}\"\n  fi",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "plan 不檢查提示檔的位置",
+      "replace": [
+        [
+          "require_in_scratch \"$prompt_file\" 提示檔",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "review 不檢查補充說明檔的位置",
+      "replace": [
+        [
+          "require_in_scratch \"$extra_file\" 補充說明檔",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "提示檔只有空白也放行",
+      "replace": [
+        [
+          "LC_ALL=C grep -q '[^[:space:]]' -- \"$prompt_file\" || die \"提示檔是空的：${prompt_file}\"",
+          ":"
         ]
       ]
     },
@@ -591,6 +537,15 @@
       ]
     },
     {
+      "name": "輸出檔所在的資料夾不存在也放行",
+      "replace": [
+        [
+          "[ -d \"$outdir\" ] || die \"輸出檔所在的資料夾不存在：${outdir}\"",
+          ":"
+        ]
+      ]
+    },
+    {
       "name": "空字串的輸出檔也放行",
       "replace": [
         [
@@ -618,55 +573,118 @@
       ]
     },
     {
-      "name": "沒追蹤的提示檔與補充說明檔也送出",
+      "name": "agy 可以是相對路徑",
       "replace": [
         [
-          "git --literal-pathspecs -C \"$dir\" ls-files --error-unmatch -- \"$name\" >/dev/null 2>&1 \\\n      || die \"${label}在 git 工作區裡，卻不是已追蹤的檔案（被忽略或沒追蹤的檔案可能放著金鑰），不送出：${file}\"",
+          "  /*) ;;\n  *) die \"agy 不是可執行檔的完整路徑（${agy_bin}），不執行。\" ;;",
+          "  *) ;;"
+        ]
+      ]
+    },
+    {
+      "name": "找不到 agy 時安靜略過",
+      "replace": [
+        [
+          "agy_bin=$(command -v agy 2>/dev/null) || die \"找不到 agy，PATH 上沒有這個指令。\"",
+          "agy_bin=$(command -v agy 2>/dev/null) || agy_bin=/nonexistent/agy"
+        ]
+      ]
+    },
+    {
+      "name": "找不到 git 時安靜略過",
+      "replace": [
+        [
+          "command -v git >/dev/null 2>&1 || die \"找不到 git。\"",
+          "command -v git >/dev/null 2>&1 || true"
+        ]
+      ]
+    },
+    {
+      "name": "找不到 python3 時安靜略過",
+      "replace": [
+        [
+          "command -v python3 >/dev/null 2>&1 || die \"找不到 python3，無法解析 agy 的輸出。\"",
+          "command -v python3 >/dev/null 2>&1 || true"
+        ]
+      ]
+    },
+    {
+      "name": "環境變數裡的 AGY_MODEL 也算數",
+      "replace": [
+        [
+          "unset AGY_MODEL MAIN_BRANCH",
+          "unset MAIN_BRANCH"
+        ]
+      ]
+    },
+    {
+      "name": "設定檔中途出錯也當成讀成功（拿掉 -e）",
+      "replace": [
+        [
+          "conf_out=$(\"$BASH\" -eu -c '",
+          "conf_out=$(\"$BASH\" -u -c '"
+        ]
+      ]
+    },
+    {
+      "name": "設定檔的值有控制字元也放行",
+      "replace": [
+        [
+          "*[[:cntrl:]]*) exit 1 ;;",
+          "*[[:cntrl:]]*) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查設定檔讀不讀得到",
+      "replace": [
+        [
+          "[ -r \"$conf\" ] || die \"沒有讀取 ${conf} 的權限。\"",
           ":"
         ]
       ]
     },
     {
-      "name": "補充說明檔不檢查是否已追蹤",
+      "name": "AGY_MODEL 空的也放行",
       "replace": [
         [
-          "if [ \"$in_tree\" -eq 1 ]; then",
-          "if [ \"$in_tree\" -eq 1 ] && [ \"$label\" != 補充說明檔 ]; then"
+          "  *) die \"${conf} 沒有設定 AGY_MODEL，或它是空的、開頭不是英數字。\" ;;",
+          "  *) : ;;"
         ]
       ]
     },
     {
-      "name": "提示檔的檔名當成萬用字元比對",
+      "name": "AGY_MODEL 以 - 開頭也放行",
       "replace": [
         [
-          "git --literal-pathspecs -C",
-          "git -C"
+          "case \"$model\" in\n  [A-Za-z0-9]*) ;;",
+          "case \"$model\" in\n  ?*) ;;"
         ]
       ]
     },
     {
-      "name": "符號連結的提示檔也收",
+      "name": "AGY_MODEL 的字元不驗證",
       "replace": [
         [
-          "[ ! -L \"$file\" ] || die \"${label}不能是符號連結：${file}\"",
-          ":"
+          "*[!A-Za-z0-9._:/@-]*) die \"${conf} 的 AGY_MODEL 含有不允許的字元：只能用英數字與 . _ : / @ -\" ;;",
+          "*[!A-Za-z0-9._:/@-]*) : ;;"
         ]
       ]
     },
     {
-      "name": "只靠 git 判斷是不是工作區，不往上找 .git",
+      "name": "不在版本庫裡也放行",
       "replace": [
         [
-          "  if [ \"$in_tree\" -eq 0 ]; then",
-          "  if false; then"
+          "root=$(git rev-parse --show-toplevel 2>/dev/null) || die \"這裡不在 git 版本庫裡，沒有可以匯出的已提交檔案。\"",
+          "root=$(git rev-parse --show-toplevel 2>/dev/null) || root=."
         ]
       ]
     },
     {
-      "name": "只往上找 .git，不問 git 是不是工作區",
+      "name": "版本庫沒有任何提交也放行",
       "replace": [
         [
-          "if git -C \"$dir\" rev-parse --show-toplevel >/dev/null 2>&1; then in_tree=1; fi",
+          "git -C \"$root\" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 \\\n  || die \"版本庫還沒有任何提交，沒有可以匯出的內容。\"",
           ":"
         ]
       ]
@@ -690,11 +708,65 @@
       ]
     },
     {
-      "name": "環境變數的允許清單多了呼叫者環境裡的其他變數",
+      "name": "KILL 不送子程序（只殺 agy 本身）",
       "replace": [
         [
-          "for name in HOME USER LOGNAME PATH",
-          "for name in SECRET_TEST_VAR HOME USER LOGNAME PATH"
+          "pkill -KILL -P \"$pid\" 2>/dev/null || true   # TERM 殺不掉時，連子程序也要送 KILL，不能只殺 agy 本身",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "不補本機位址的 NO_PROXY／no_proxy",
+      "replace": [
+        [
+          "no_proxy_combo=\"${no_proxy_combo:+${no_proxy_combo},}${no_proxy_local}\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "蓋掉環境裡原有的 NO_PROXY／no_proxy",
+      "replace": [
+        [
+          "no_proxy_combo=\"\"\nfor value in \"${NO_PROXY:-}\" \"${no_proxy:-}\"; do\n  [ -z \"$value\" ] || no_proxy_combo=\"${no_proxy_combo:+${no_proxy_combo},}${value}\"\ndone",
+          "no_proxy_combo=\"\""
+        ]
+      ]
+    },
+    {
+      "name": "不合併小寫 no_proxy",
+      "replace": [
+        [
+          "for value in \"${NO_PROXY:-}\" \"${no_proxy:-}\"; do",
+          "for value in \"${NO_PROXY:-}\"; do"
+        ]
+      ]
+    },
+    {
+      "name": "no_proxy（小寫）不傳給 agy",
+      "replace": [
+        [
+          "agy_env=(\"NO_PROXY=${no_proxy_combo}\" \"no_proxy=${no_proxy_combo}\")",
+          "agy_env=(\"NO_PROXY=${no_proxy_combo}\")"
+        ]
+      ]
+    },
+    {
+      "name": "ALL_PROXY／all_proxy 不傳給 agy",
+      "replace": [
+        [
+          "            HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; do",
+          "            HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do"
+        ]
+      ]
+    },
+    {
+      "name": "環境變數允許清單多帶呼叫者環境裡的其他變數",
+      "replace": [
+        [
+          "for name in HOME USER LOGNAME PATH SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM \\\n            HTTP_PROXY",
+          "for name in SECRET_TEST_VAR HOME USER LOGNAME PATH SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM \\\n            HTTP_PROXY"
         ]
       ]
     }
