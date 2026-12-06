@@ -1,28 +1,24 @@
 $ uv run stockwatch --help
-                                                                                
- Usage: stockwatch [OPTIONS] COMMAND [ARGS]...                                  
-                                                                                
- 美股盯盤與復盤看板。                                                           
-                                                                                
-╭─ Options ────────────────────────────────────────────────────────────────────╮
-│ --help        <bool>  Show this message and exit.                            │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Commands ───────────────────────────────────────────────────────────────────╮
-│ dashboard  打開看板。目前只有示範資料，要加 --demo。                         │
-╰──────────────────────────────────────────────────────────────────────────────╯
+Usage: stockwatch [OPTIONS] COMMAND [ARGS]...
+
+  美股盯盤與復盤看板。
+
+Options:
+  --help  Show this message and exit.
+
+Commands:
+  dashboard  打開看板。目前只有示範資料，要加 --demo。
 
 $ uv run stockwatch dashboard --help
-                                                                                
- Usage: stockwatch dashboard [OPTIONS]                                          
-                                                                                
- 打開看板。目前只有示範資料，要加 --demo。                                      
-                                                                                
-╭─ Options ────────────────────────────────────────────────────────────────────╮
-│ --demo                       <bool>  用示範資料（虛構）打開看板。            │
-│ --port                       <int>   看板的連接埠。 [default: 8501]          │
-│ --browser    --no-browser    <bool>  是否自動打開瀏覽器。 [default: browser] │
-│ --help                       <bool>  Show this message and exit.             │
-╰──────────────────────────────────────────────────────────────────────────────╯
+Usage: stockwatch dashboard [OPTIONS]
+
+  打開看板。目前只有示範資料，要加 --demo。
+
+Options:
+  --demo                    用示範資料（虛構）打開看板。
+  --port <int>              看板的連接埠。  [default: 8501]
+  --browser / --no-browser  是否自動打開瀏覽器。  [default: browser]
+  --help                    Show this message and exit.
 
 $ uv run stockwatch dashboard      （沒有加 --demo）
 目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo
