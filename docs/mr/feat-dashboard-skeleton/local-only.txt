@@ -1,0 +1,6 @@
+看板的資料連線（WebSocket）用不同的主機名稱發起時，伺服器的回應：
+（101 是接受連線，403 是拒絕。主機名稱後面都接著看板的連接埠；連接埠每次啟動都不同，所以沒有印出來）
+
+127.0.0.1      → HTTP/1.1 101 Switching Protocols
+localhost      → HTTP/1.1 101 Switching Protocols
+evil.example   → HTTP/1.1 403 Forbidden
