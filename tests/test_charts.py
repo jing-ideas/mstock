@@ -119,3 +119,18 @@ def test_flat_days_follow_the_same_rule_as_the_candles():
     assert candle_directions(bars) == expected
     volume = daily_chart(bars, "TEST").data[1]
     assert list(volume.marker.color) == [UP_COLOR if up else DOWN_COLOR for up in expected]
+
+
+def test_a_day_with_missing_prices_is_not_the_previous_day():
+    """價格缺漏的日子不當成「前一天」：第三天平盤，要和第一天的收盤 11 比，所以算漲。"""
+    bars = pd.DataFrame(
+        {
+            "date": [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)],
+            "open": [10.0, 11.5, 12.0],
+            "close": [11.0, float("nan"), 12.0],
+            "high": [13.0] * 3,
+            "low": [9.0] * 3,
+            "volume": [100] * 3,
+        }
+    )
+    assert candle_directions(bars) == [True, True, True]

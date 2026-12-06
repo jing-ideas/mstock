@@ -66,7 +66,13 @@ recorder_port=$(serve_free_port)
 recorded="$work/recorded.txt"
 python3 "$work/recorder.py" "$recorder_port" "$recorded" &
 recorder_pid=$!
-for _ in $(seq 50); do curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:${recorder_port}/" && break; sleep 0.1; done
+recorder_ready=no
+for _ in $(seq 50); do
+  if curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:${recorder_port}/"; then recorder_ready=yes; break; fi
+  sleep 0.1
+done
+must_be "記錄用的代理伺服器是否啟動" "$recorder_ready" yes
+must_contain "記錄用的代理伺服器記下的第一個請求" "$(cat "$recorded")" "GET / HTTP/1.1"
 : > "$recorded"
 via_recorder=(env -u NO_PROXY -u no_proxy
   "HTTP_PROXY=http://127.0.0.1:${recorder_port}" "HTTPS_PROXY=http://127.0.0.1:${recorder_port}"

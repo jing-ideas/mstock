@@ -18,6 +18,18 @@ def format_day(day: date) -> str:
     return f"{day.isoformat()}（{WEEKDAYS[day.weekday()]}）"
 
 
+def bars_or_none(data: DashboardData, symbol: str) -> pd.DataFrame | None:
+    """一檔股票的日線；還沒有任何日線時回傳 None（例如剛加進名單、每日批次還沒跑過）。
+
+    介面約定沒有資料時丟出 KeyError；空的表格也一併當成沒有資料。
+    """
+    try:
+        bars = data.daily_bars(symbol)
+    except KeyError:
+        return None
+    return None if bars.empty else bars
+
+
 def render_header(data: DashboardData) -> None:
     """每一頁的頁首：資料來源、延遲、資料最後日期（設計方案第 7 節、第 12 節第 8 條）。"""
     st.caption(f"資料：{data.label}｜延遲：{data.delay}｜資料最後日期：{format_day(data.last_date())}")
@@ -36,8 +48,8 @@ def render_home(data: DashboardData, stock_page: st.Page) -> None:
         return
     rows = []
     for stock in stocks:
-        bars = data.daily_bars(stock.symbol)
-        if bars.empty:  # 例如剛加進名單、每日批次還沒跑過
+        bars = bars_or_none(data, stock.symbol)
+        if bars is None:
             rows.append(
                 {"代號": stock.symbol, "名稱": stock.name, "最後收盤（美元）": "還沒有資料", "日期": ""}
             )
@@ -87,8 +99,8 @@ def render_stock(data: DashboardData) -> None:
         key="chosen_symbol",
         on_change=_follow_chosen_symbol,
     )
-    bars = data.daily_bars(symbol)
-    if bars.empty:
+    bars = bars_or_none(data, symbol)
+    if bars is None:
         st.info(f"{symbol} 還沒有日線資料。")
         return
     st.plotly_chart(daily_chart(bars, symbol), width="stretch")

@@ -76,30 +76,56 @@ def dashboard(
         typer.echo("目前只有示範資料，請加上 --demo：uv run stockwatch dashboard --demo", err=True)
         raise typer.Exit(code=2)
     env = {**os.environ, "STOCKWATCH_SOURCE": "demo"}
-    process = subprocess.Popen(streamlit_command(port, open_browser), env=env)
-    raise typer.Exit(code=wait_for_dashboard(process))
+    raise typer.Exit(code=run_dashboard(streamlit_command(port, open_browser), env))
 
 
-def wait_for_dashboard(process: subprocess.Popen) -> int:
-    """等看板結束，回傳 Streamlit 的結束碼。不管怎麼關，都不留下還在跑的 Streamlit。
+# 要求結束的訊號：被別的程式要求結束（SIGTERM）、終端機關掉（SIGHUP，Windows 沒有）。
+STOP_SIGNALS = [s for s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)) if s]
 
-    - Ctrl+C：Streamlit 自己也會收到，讓它自己收尾；收尾時再按一次也一樣，繼續等。
-    - 被別的程式要求結束（SIGTERM），或終端機關掉（SIGHUP）：轉告 Streamlit 結束，等它收尾。
-      不處理的話，這支指令會立刻結束，Streamlit 卻繼續在背景占著連接埠。
+
+def run_dashboard(cmd: list[str], env: dict[str, str]) -> int:
+    """啟動看板並等它結束，回傳結束碼。不管怎麼關，都不留下還在跑的 Streamlit。
+
+    - 收到要求結束的訊號：轉告 Streamlit 結束，等它收尾。不處理的話，這支指令會立刻結束，
+      Streamlit 卻繼續在背景占著連接埠。訊號處理在啟動 Streamlit 之前就裝好，用完還原。
+    - Ctrl+C：Streamlit 自己也會收到，先讓它自己收尾；再按一次就請它結束；第三次強制結束。
     """
+    running: list[subprocess.Popen] = []
+    stop_requested = False
 
     def stop_dashboard(signum, frame) -> None:
-        process.terminate()
+        nonlocal stop_requested
+        stop_requested = True
+        for process in running:
+            process.terminate()
 
-    signal.signal(signal.SIGTERM, stop_dashboard)
-    signal.signal(signal.SIGHUP, stop_dashboard)
-    interrupted = False
+    previous = {sig: signal.signal(sig, stop_dashboard) for sig in STOP_SIGNALS}
+    try:
+        process = subprocess.Popen(cmd, env=env)
+        running.append(process)
+        if stop_requested:  # 啟動的那一瞬間就被要求結束
+            process.terminate()
+        return wait_for_exit(process)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def wait_for_exit(process: subprocess.Popen) -> int:
+    """等 Streamlit 結束。按了 Ctrl+C 時印出「看板已關閉。」，被訊號結束不算錯誤。"""
+    interrupts = 0
     while True:
         try:
             code = process.wait()
             break
         except KeyboardInterrupt:
-            interrupted = True
-    if interrupted:
+            interrupts += 1
+            if interrupts == 2:
+                process.terminate()
+            elif interrupts >= 3:
+                process.kill()
+    if interrupts:
         typer.echo("看板已關閉。")
+        if code < 0:  # 被 Ctrl+C 或結束的訊號終止，是使用者要關的，不是錯誤
+            code = 0
     return code

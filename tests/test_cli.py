@@ -108,7 +108,12 @@ def test_serve_disables_the_external_ip_lookup_before_starting_streamlit(monkeyp
 
     seen = {}
     monkeypatch.setattr(net_util, "get_external_ip", lambda: "203.0.113.9")
-    monkeypatch.setattr(streamlit_cli, "main", lambda: seen.setdefault("ip", net_util.get_external_ip()))
+    monkeypatch.setattr(net_util, "get_internal_ip", lambda: "192.168.1.20")
+
+    def fake_streamlit_main():
+        seen["ips"] = (net_util.get_external_ip(), net_util.get_internal_ip())
+
+    monkeypatch.setattr(streamlit_cli, "main", fake_streamlit_main)
     monkeypatch.setattr("sys.argv", ["serve", "run", "app.py"])
     serve.main()
-    assert seen["ip"] is None
+    assert seen["ips"] == (None, None)

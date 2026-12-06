@@ -66,21 +66,26 @@ def candle_directions(bars: pd.DataFrame) -> list[bool]:
 
     規則和 Plotly 畫 K 線時一樣：收盤高於開盤是漲，低於是跌。開盤等於收盤時，和前一天的收盤比；
     也等於前一天的收盤時，沿用前一天的方向。第一根就開盤等於收盤時算漲。
-    bars 要依日期由舊到新排列。
+    開盤或收盤缺漏的日子 Plotly 不畫 K 線，這裡沿用前一天的方向上色，
+    也不拿它當下一天比較的「前一天」。bars 要依日期由舊到新排列。
     """
     directions: list[bool] = []
-    previous_close = None
+    previous_close = None  # 最近一個價格完整的日子的收盤
+    previous_up = True  # 最近一個價格完整的日子的方向
     for open_, close in zip(bars["open"], bars["close"], strict=True):
+        if pd.isna(open_) or pd.isna(close):
+            directions.append(previous_up)
+            continue
         if close != open_:
             up = close > open_
-        elif not directions:
+        elif previous_close is None:
             up = True
         elif close != previous_close:
             up = close > previous_close
         else:
-            up = directions[-1]
+            up = previous_up
         directions.append(up)
-        previous_close = close
+        previous_close, previous_up = close, up
     return directions
 
 

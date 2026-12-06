@@ -177,17 +177,17 @@ def test_app_without_source_tells_how_to_start(monkeypatch):
 
 
 def no_bars_home_script():
-    import pandas as pd
     import streamlit as st
 
     from stockwatch.dashboard.pages import render_home
     from stockwatch.demo import DemoData
-    from stockwatch.models import DAILY_BAR_COLUMNS
 
     class NoBarsForDemb(DemoData):
+        """照介面約定：沒有資料的代號丟出 KeyError。"""
+
         def daily_bars(self, symbol):
             if symbol == "DEMB":
-                return pd.DataFrame(columns=DAILY_BAR_COLUMNS)
+                raise KeyError(symbol)
             return super().daily_bars(symbol)
 
     stock_page = st.Page(lambda: None, title="個股", url_path="stock")
@@ -195,15 +195,15 @@ def no_bars_home_script():
 
 
 def no_bars_stock_script():
-    import pandas as pd
 
     from stockwatch.dashboard.pages import render_stock
     from stockwatch.demo import DemoData
-    from stockwatch.models import DAILY_BAR_COLUMNS
 
     class NoBars(DemoData):
+        """照介面約定：沒有資料的代號丟出 KeyError。"""
+
         def daily_bars(self, symbol):
-            return pd.DataFrame(columns=DAILY_BAR_COLUMNS)
+            raise KeyError(symbol)
 
     render_stock(NoBars())
 

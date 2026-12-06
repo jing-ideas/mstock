@@ -96,6 +96,13 @@ def test_name_lookups_are_blocked(lookup):
         lookup()
 
 
+@pytest.mark.skipif(not hasattr(socket, "AF_ROUTE"), reason="這個系統沒有 AF_ROUTE")
+def test_other_socket_families_are_blocked_too():
+    """不是只擋 IPv4、IPv6：網路以外的其他種類（這裡用系統的路由 socket）也一建立就失敗。"""
+    with pytest.raises(RuntimeError, match="測試不得連網"):
+        socket.socket(socket.AF_ROUTE, socket.SOCK_RAW)
+
+
 def test_unix_sockets_still_work():
     """擋的是網路，不是所有 socket：同一台電腦裡的程式溝通用的 Unix socket 照常可用。"""
     left, right = socket.socketpair()
