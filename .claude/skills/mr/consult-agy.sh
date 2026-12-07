@@ -28,8 +28,10 @@
 #      plan 與 review 只檢查、不修改，直接拒絕並叫你執行 prompt-dir。
 #   review 另外放兩樣東西：REVIEW-DIFF.patch，以及主分支上的審查規則（_rules-from-main/，
 #   主分支根目錄與 .claude/ 底下所有的 *.md，保留相對路徑，REVIEW.md 與它引用的文件都在裡面）。
-#   差異只看內容：用空樹當屬性來源（提交裡的 .gitattributes 不作用，需要 git 2.40 以上，不支援就失敗）、不加 --text
-#   （二進位檔在差異裡只是一行「Binary files … differ」，不會把位元組灌進差異）。
+#   差異盡量只看內容：用空樹當屬性來源（提交裡的 .gitattributes 不作用，需要 git 2.40 以上，不支援就失敗）、
+#   不讀全域與系統層的屬性檔、不加 --text（二進位檔在差異裡只是一行「Binary files … differ」，不會把位元組灌進差異）。
+#   擋不住的：版本庫本機的 .git/info/attributes，以及 git 自己對含 NUL 檔案的二進位判斷，這兩種檔案在差異裡可能只剩那一行。
+#   已提交的檔案裡有 REVIEW-DIFF.patch（大小寫不同的也算）時失敗，免得被這次產生的差異默默蓋掉。
 #   規則取自主分支而不是被審的 HEAD，免得變更自己改掉審查標準；主分支優先用
 #   refs/remotes/origin/<MAIN_BRANCH>，沒有才用本機分支。規則文件的模式同樣只放行 100644 與 100755，
 #   主分支上的 REVIEW.md 是符號連結之類就失敗，不是略過。
@@ -53,10 +55,12 @@
 # （set -m 讓 bash 替背景工作另開群組，群組編號就是 agy 的 PID），結束時對整個群組先送 TERM，
 # 給三秒，還有人在就對整個群組送 KILL。不管 agy 本身有沒有先結束，孫程序被重新掛到 PID 1 底下都照樣在群組裡，
 # 殺得到。沒有選「先記下整棵程序樹再逐一送訊號」：那種做法在記下之後新生出的程序、
-# 以及中間那一層先死掉之後被收養的後代都會漏掉。代價是自己呼叫 setsid 另開工作階段的程序逃得掉，agy 沒有理由這樣做。
-# 啟動之後會確認群組真的建起來了，沒有就中止，不假裝殺得乾淨。
+# 以及中間那一層先死掉之後被收養的後代都會漏掉。對群組送訊號之前，先對 agy 的直接子程序送一次 TERM（KILL 同理），
+# 所以 agy 的直接子程序自己另開工作階段（setsid）也殺得到；再下一層另開工作階段的就管不到了，agy 沒有理由這樣做。
+# 啟動之後會確認群組真的建起來了，沒有就中止，不假裝殺得乾淨。訊號剛好落在「已啟動、群組還沒確認」之間時，
+# 對 agy 本身與它的直接子程序送 TERM，逾時再 KILL。需要 pkill，找不到就失敗，不安靜地略過。
 #
-# 需要 bash（相容 macOS 內建的 3.2）、git、python3。不連到 agy 以外的任何地方。
+# 需要 bash（相容 macOS 內建的 3.2）、git、python3、pkill。不連到 agy 以外的任何地方。
 set -euo pipefail
 unset CDPATH   # 防禦：有人設了 CDPATH，cd 可能跑到別的資料夾。下面的檢查本來就不依賴 cd 的相對路徑解析
 export GIT_OPTIONAL_LOCKS=0   # 這支腳本的 git 指令不該為了「順便整理」而改寫版本庫的 index
@@ -263,6 +267,7 @@ rm -f -- "$outfile" "$raw_out" "$raw_err"
 # ---------------------------------------------------------------- 工具
 command -v git >/dev/null 2>&1 || die "找不到 git。"
 command -v python3 >/dev/null 2>&1 || die "找不到 python3，無法解析 agy 的輸出。"
+command -v pkill >/dev/null 2>&1 || die "找不到 pkill，結束 agy 時沒辦法一併結束它的子程序。"
 agy_bin=$(command -v agy 2>/dev/null) || die "找不到 agy，PATH 上沒有這個指令。"
 case "$agy_bin" in
   /*) ;;
@@ -290,12 +295,26 @@ stop_agy() {
   agy_pid=""
   agy_pgid=""
   if [ -n "$pgid" ] && group_alive "$pgid"; then
+    # 先對 agy 的直接子程序送 TERM：自己呼叫 setsid 另開工作階段的子程序已經不在群組裡，群組訊號碰不到它。
+    # （再下一層就管不到了，agy 沒有理由這樣做；agy 已經結束的那一輪 pid 是空的，也沒有「直接子程序」可找。）
+    [ -z "$pid" ] || pkill -TERM -P "$pid" 2>/dev/null || true
     kill -TERM -- "-$pgid" 2>/dev/null || true
     while group_alive "$pgid" && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
-    if group_alive "$pgid"; then   # TERM 殺不掉（被忽略、或還在收尾）：對整個群組送 KILL，不只 agy 本身
+    if group_alive "$pgid"; then   # TERM 殺不掉（被忽略、或還在收尾）：直接子程序與整個群組都送 KILL，不只 agy 本身
+      [ -z "$pid" ] || pkill -KILL -P "$pid" 2>/dev/null || true
       kill -KILL -- "-$pgid" 2>/dev/null || true
       n=0
       while group_alive "$pgid" && [ "$n" -lt 20 ]; do sleep 0.1; n=$((n + 1)); done
+    fi
+  elif [ -z "$pgid" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    # 訊號剛好落在「agy 已經啟動、群組編號還沒確認」之間：不知道群組在不在，不能什麼都不送。
+    # 退而求其次，對 agy 本身與它的直接子程序送 TERM，逾時再 KILL。
+    pkill -TERM -P "$pid" 2>/dev/null || true
+    kill -TERM "$pid" 2>/dev/null || true
+    while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then
+      pkill -KILL -P "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
     fi
   fi
   if [ -n "$pid" ]; then
@@ -435,6 +454,14 @@ while IFS= read -r -d '' -u 3 entry || [ -n "$entry" ]; do
     *)      die "已提交的項目不是一般檔案（模式 ${entry_mode}），不送出：$(qp "$entry_path")" ;;
   esac
   path_ok "$entry_path" || die "已提交的路徑不安全（空的一段、. 或 ..、開頭是 /、含 .git），不送出：$(qp "$entry_path")"
+  if [ "$mode" = review ]; then
+    # review 會在根目錄寫入 REVIEW-DIFF.patch：已提交的檔案裡有同名的（或同名的資料夾），會被默默蓋掉或寫不進去。
+    # 大小寫不同的也算：不分大小寫的磁碟上它們是同一個檔案。只看第一段，別的資料夾底下的同名檔不受影響。
+    case "${entry_path%%/*}" in
+      [Rr][Ee][Vv][Ii][Ee][Ww]-[Dd][Ii][Ff][Ff].[Pp][Aa][Tt][Cc][Hh])
+        die "已提交的檔案裡已經有 REVIEW-DIFF.patch（大小寫不同的也算），會被這次產生的差異蓋掉或混在一起：$(qp "$entry_path")" ;;
+    esac
+  fi
   dest="$tree/$entry_path"
   write_blob "$entry_sha" "$dest" "$entry_path"
   [ "$exec_bit" -eq 0 ] || chmod -- +x "$dest"   # macOS 內建的 chmod 不認得「mode 在前、-- 在後」的寫法
@@ -455,17 +482,20 @@ else
     write_blob "$entry_sha" "$tree/_rules-from-main/$entry_path" "_rules-from-main/${entry_path}"
   done 3< "$rules_entries"
 
-  # 差異只看內容本身，不受任何屬性設定影響：
-  #   --attr-source=<空樹> 讓提交裡的 .gitattributes 完全不作用（「-diff」屬性藏不住改動，也不會有別的屬性改變差異的樣子）；
+  # 差異盡量只看內容本身，屬性設定的影響能擋的都擋掉：
+  #   --attr-source=<空樹> 讓提交裡的 .gitattributes 不作用（「-diff」屬性藏不住改動）；
   #   -c core.attributesFile=/dev/null 不理會呼叫者個人設定的全域屬性檔；
+  #   GIT_ATTR_NOSYSTEM=1 不讀系統層的屬性檔（git 安裝位置底下的 etc/gitattributes）；
   #   --no-ext-diff、--no-textconv 不套用外部差異程式與轉換過的內容。
-  # 不加 --text：真正的二進位檔（例如截圖）在差異裡就是「Binary files … differ」一行，不會把位元組當文字灌進去；
+  # 已知還擋不住的：.git/info/attributes（版本庫本機的屬性檔）仍然有效；git 自己也會把含 NUL 的檔案判成二進位。
+  # 這兩種情況下，該檔在差異裡可能只剩一行「Binary files … differ」，看不到內容的改動。
+  # 不加 --text：真正的二進位檔（例如截圖）在差異裡就是這一行，不會把位元組當文字灌進去；
   # 它們的內容仍在工作資料夾裡，要看的話 Gemini 自己讀。
   # --attr-source 要 git 2.40 以上；這台 git 不支援就直接失敗，不退回別的做法（退回的做法差異會被屬性影響）。
   empty_tree=$(git -C "$root" hash-object -t tree /dev/null) || die "算不出空樹的物件編號。"
   diff_err="$work/diff.err"
   diff_rc=0
-  git -C "$root" "--attr-source=${empty_tree}" -c core.attributesFile=/dev/null \
+  GIT_ATTR_NOSYSTEM=1 git -C "$root" "--attr-source=${empty_tree}" -c core.attributesFile=/dev/null \
     diff --no-color --no-ext-diff --no-textconv "${base_sha}..${head_sha}" -- \
     > "$tree/REVIEW-DIFF.patch" 2>"$diff_err" || diff_rc=$?
   if [ "$diff_rc" -eq 0 ]; then

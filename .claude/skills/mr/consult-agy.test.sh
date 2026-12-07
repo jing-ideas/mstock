@@ -17,7 +17,7 @@ script="$here/consult-agy.sh"
 [ -f "$script" ] || { echo "找不到 ${script}"; exit 1; }
 
 # 呼叫者的環境不能影響結果。
-unset AGY_TIMEOUT NO_PROXY no_proxy AGY_MODEL http_proxy https_proxy ALL_PROXY all_proxy GIT_DIR GIT_WORK_TREE
+unset AGY_TIMEOUT NO_PROXY no_proxy AGY_MODEL http_proxy https_proxy ALL_PROXY all_proxy GIT_DIR GIT_WORK_TREE GIT_ATTR_NOSYSTEM
 for v in $(compgen -v FAKE_); do unset "$v"; done
 export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9   # 用不到的本機位址：確認代理設定有傳給 agy
 export SECRET_TEST_VAR=not-a-real-secret                              # 呼叫者環境裡的其他變數，agy 不該看到
@@ -140,7 +140,7 @@ if [ "$mode" = stubborn ]; then
   childpid=$!
   echo "$childpid" > "$log/childpid"
   wait "$childpid"
-  exit 0
+  exec sleep 30   # 子程序被殺之後 agy 還活著（睡覺的 sleep 同樣忽略 TERM）：只有直接對 agy 送 KILL 才結束得了它
 fi
 if [ "$mode" = leftover ]; then
   # 正常跑完，但留下一個忽略 TERM、在背景睡覺的子程序
@@ -150,11 +150,53 @@ if [ "$mode" = leftover ]; then
   exit 0
 fi
 if [ "$mode" = polite ]; then
-  # agy 收到 TERM 就結束；它的子程序聽得懂 TERM，會先留下記號再結束：確認 TERM 真的送到子程序，不只是 KILL
+  # agy 收到 TERM 就結束；它的子程序與子程序底下的孫程序都聽得懂 TERM，各自花 0.5 秒收尾、留下記號再結束：
+  # 確認 TERM 真的送到、而且有給收尾的時間（不只是被 KILL）。孫程序只有「對整個群組送 TERM」才收得到，
+  # 直接對 agy 的子程序送 TERM 碰不到它。迴圈都有上限（20 秒）：被測腳本壞掉、沒送訊號時，agy 的 wait 才不會永遠等下去。
   echo $$ > "$log/pid"
-  ( trap 'echo got-term > "$log/child-term"; exit 0' TERM; echo ready > "$log/childready"; while :; do sleep 1; done ) &
+  (
+    trap 'sleep 0.5; echo got-term > "$log/child-term"; exit 0' TERM
+    ( trap 'sleep 0.5; echo got-term > "$log/grand-term"; exit 0' TERM; echo ready > "$log/grandready"; i=0; while [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done ) &
+    echo $! > "$log/grandpid"
+    until [ -s "$log/grandready" ]; do sleep 0.02; done
+    echo ready > "$log/childready"
+    i=0; while [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
+  ) &
   echo $! > "$log/childpid"
-  trap 'exit 0' TERM
+  trap 'echo got-term > "$log/agy-term"; exit 0' TERM
+  wait
+  exit 0
+fi
+if [ "$mode" = sidechild ] || [ "$mode" = sidestubborn ]; then
+  # agy 的直接子程序自己另開工作階段（setsid）：它不在 agy 的程序群組裡，對群組送訊號碰不到它，
+  # 只有直接對 agy 的子程序送訊號才殺得到。子程序是 python（macOS 沒有 setsid 指令），開好工作階段才寫 childready。
+  #   sidechild    agy 收到 TERM 就結束；子程序忽略 TERM 以外的所有訊號（只有 TERM 殺得到它）。
+  #   sidestubborn agy 與子程序都忽略 TERM（群組在 TERM 之後還活著，會進到 KILL 那一步）；子程序連 TERM 都忽略。
+  echo $$ > "$log/pid"
+  python3 -I - "$log" "$mode" <<'PYCHILD' &
+import os
+import signal
+import sys
+
+log, mode = sys.argv[1:3]
+os.setsid()
+for number in range(1, signal.NSIG):
+    if number in (signal.SIGKILL, signal.SIGSTOP):
+        continue
+    if number == signal.SIGTERM and mode == "sidechild":
+        continue
+    try:
+        signal.signal(number, signal.SIG_IGN)
+    except (OSError, ValueError, RuntimeError):
+        pass
+with open(log + "/childsid", "w") as handle:
+    handle.write("own-session" if os.getsid(0) == os.getpid() else "same-session")
+with open(log + "/childready", "w") as handle:
+    handle.write("ready")
+signal.pause()
+PYCHILD
+  echo $! > "$log/childpid"
+  if [ "$mode" = sidestubborn ]; then trap '' TERM; else trap 'exit 0' TERM; fi
   wait
   exit 0
 fi
@@ -268,7 +310,7 @@ done
 # 腳本需要的工具擠在一起），整個資料夾拿掉會連 dirname 都找不到。改用「只放需要的工具的替身
 # 資料夾」：把腳本用到的外部指令（除了要拿掉的那個）都用符號連結收進一個乾淨的資料夾，
 # PATH 就只有這個資料夾，找不到也找不到放錯地方的其他版本。
-shadow_tools="cat chmod cut dirname env git grep head kill ls mkdir mktemp printf python3 rm sed sleep tail tr"
+shadow_tools="cat chmod cut dirname env git grep head kill ls mkdir mktemp pkill printf python3 rm sed sleep tail tr"
 mkshadow() {  # mkshadow <目錄> <要拿掉的工具>
   local dir=$1 skip=$2 name p
   mkdir -p "$dir"
@@ -280,11 +322,15 @@ mkshadow() {  # mkshadow <目錄> <要拿掉的工具>
 }
 nogit="$tmp/shadow-nogit"; mkshadow "$nogit" git
 nopython3="$tmp/shadow-nopython3"; mkshadow "$nopython3" python3
+nopkill="$tmp/shadow-nopkill"; mkshadow "$nopkill" pkill
 if PATH="$nogit" command -v git >/dev/null 2>&1; then
   mismatch "測試環境" "拿掉 git 之後，PATH 上還是找得到 git"
 fi
 if PATH="$nopython3" command -v python3 >/dev/null 2>&1; then
   mismatch "測試環境" "拿掉 python3 之後，PATH 上還是找得到 python3"
+fi
+if PATH="$nopkill" command -v pkill >/dev/null 2>&1; then
+  mismatch "測試環境" "拿掉 pkill 之後，PATH 上還是找得到 pkill"
 fi
 
 # ---------------------------------------------------------------- 測試用的版本庫
@@ -569,6 +615,52 @@ consult ok "$rules" review main "$out"
 expect_fail "已提交的檔案裡已經有 _rules-from-main" "已經有 _rules-from-main"
 check "_rules-from-main 衝突：沒有呼叫 agy" agy_not_called
 
+# ---------------------------------------------------------------- review：已提交的檔案裡有 REVIEW-DIFF.patch
+# review 會在根目錄寫入 REVIEW-DIFF.patch。已提交的同名檔（大小寫不同的也算）要失敗，不能被默默蓋掉。
+dclash="$tmp/dclash-repo"
+mkrepo "$dclash"
+mkdir "$dclash/.claude"
+conf_text 'AGY_MODEL="gemini-test-model"' > "$dclash/.claude/mr.conf"
+echo "DCLASH_RULES_MARKER" > "$dclash/REVIEW.md"
+echo a1 > "$dclash/a.txt"
+commit_all "$dclash" dclash-base
+dclash_base=$(git -C "$dclash" rev-parse HEAD)
+dclash_case() {  # dclash_case <說明> <相對路徑>：HEAD 提交裡多一個這個路徑的檔案，review 必須失敗
+  local label=$1 rel=$2
+  git -C "$dclash" reset -q --hard "$dclash_base"
+  git -C "$dclash" clean -qfd
+  mkdir -p "$(dirname "$dclash/$rel")"
+  printf '夾帶的差異 DCLASH_PLANTED_MARKER\n' > "$dclash/$rel"
+  commit_all "$dclash" "夾帶 ${rel}"
+  consult ok "$dclash" review "$dclash_base" "$out"
+  expect_fail "已提交的檔案裡有 ${label}" "已經有 REVIEW-DIFF.patch" "$rel"
+  check "REVIEW-DIFF.patch 衝突（${label}）：沒有呼叫 agy" agy_not_called
+}
+dclash_case "REVIEW-DIFF.patch" REVIEW-DIFF.patch
+dclash_case "review-diff.patch（全小寫）" review-diff.patch
+dclash_case "Review-Diff.Patch（大小寫混用）" Review-Diff.Patch
+dclash_case "名叫 review-diff.patch 的資料夾" review-diff.patch/inner.txt
+# 不是同一個名字的，不能被誤擋：別的資料夾底下的同名檔、名字只是開頭相同的檔案。
+for rel in sub/REVIEW-DIFF.patch REVIEW-DIFF.patch.bak my-REVIEW-DIFF.patch; do
+  git -C "$dclash" reset -q --hard "$dclash_base"
+  git -C "$dclash" clean -qfd
+  mkdir -p "$(dirname "$dclash/$rel")"
+  printf '不衝突的檔案 DCLASH_OTHER_MARKER\n' > "$dclash/$rel"
+  commit_all "$dclash" "不衝突 ${rel}"
+  consult ok "$dclash" review "$dclash_base" "$out"
+  expect_ok "已提交的 ${rel} 不是 REVIEW-DIFF.patch，review 照常"
+  check "不衝突（${rel}）：根目錄的 REVIEW-DIFF.patch 是這次產生的差異" has "$log/diff.seen" "DCLASH_OTHER_MARKER"
+done
+# plan 不寫 REVIEW-DIFF.patch，已提交的同名檔照常匯出。
+git -C "$dclash" reset -q --hard "$dclash_base"
+git -C "$dclash" clean -qfd
+printf '提示用不到差異 DCLASH_PLAN_MARKER\n' > "$dclash/REVIEW-DIFF.patch"
+commit_all "$dclash" "plan 用的同名檔"
+consult ok "$dclash" plan "$prompt" "$out"
+expect_ok "已提交的檔案裡有 REVIEW-DIFF.patch：plan 不受影響"
+check "plan：已提交的 REVIEW-DIFF.patch 照常匯出" has "$log/diff.seen" "DCLASH_PLAN_MARKER"
+git -C "$dclash" reset -q --hard "$dclash_base"
+
 # ---------------------------------------------------------------- review：主分支根目錄下所有 .md，且優先用 origin 的
 rules2="$tmp/rules-repo2"
 mkrepo "$rules2"
@@ -687,6 +779,28 @@ expect_fail "這台 git 不支援 --attr-source：直接失敗" "不支援 --att
 check "git 不支援 --attr-source：沒有呼叫 agy" agy_not_called
 consult ok "$attr_repo" plan "$prompt" "$out"
 expect_ok "git 不支援 --attr-source：plan 用不到差異，不受影響"
+use_path=""
+
+# 系統層的屬性檔（git 安裝位置底下的 etc/gitattributes）在測試裡改不了、也不該去改，沒辦法放一個真的進去看差異有沒有被影響。
+# 能測的是：產生差異的那個 git 呼叫看得到 GIT_ATTR_NOSYSTEM=1。這只證明有設定，
+# 「設了之後 git 真的不讀系統屬性檔」是 git 自己的行為，這裡不重測。
+sysattr="$tmp/sysattr-git"
+mkdir -p "$sysattr"
+{
+  printf '#!/usr/bin/env bash\nreal_git=%q\nlogfile=%q\n' "$real_git" "$tmp/git-attr-nosystem.log"
+  cat <<'SYSATTR'
+for a in "$@"; do
+  if [ "$a" = diff ]; then printf '%s\n' "${GIT_ATTR_NOSYSTEM-未設定}" >> "$logfile"; break; fi
+done
+exec "$real_git" "$@"
+SYSATTR
+} > "$sysattr/git"
+chmod +x "$sysattr/git"
+: > "$tmp/git-attr-nosystem.log"
+use_path="$fakebin:$sysattr:$PATH"
+consult ok "$attr_repo" review "$attr_base" "$out"
+expect_ok "記錄產生差異的 git 呼叫的環境：review 正常"
+check "只有一次 git diff 呼叫，而且它看到 GIT_ATTR_NOSYSTEM=1（不讀系統層的屬性檔）" test "$(cat "$tmp/git-attr-nosystem.log")" = "1"
 use_path=""
 
 # ---------------------------------------------------------------- 匯出：提交裡的符號連結、子模組一律失敗
@@ -1163,6 +1277,13 @@ consult ok "$repo" plan "$prompt" "$out"
 expect_fail "PATH 上沒有 python3" "找不到 python3"
 use_path=""
 
+# 結束 agy 要用 pkill 對直接子程序送訊號：找不到就失敗，不能安靜地略過（少了這一步，自己另開工作階段的子程序就殺不到）。
+use_path="$fakebin:$nopkill"
+consult ok "$repo" plan "$prompt" "$out"
+expect_fail "PATH 上沒有 pkill" "找不到 pkill"
+check "PATH 上沒有 pkill：沒有呼叫 agy" agy_not_called
+use_path=""
+
 write_conf '# 沒有 AGY_MODEL'
 consult ok "$repo" plan "$prompt" "$out"
 expect_fail "mr.conf 沒有 AGY_MODEL" "AGY_MODEL"
@@ -1359,7 +1480,7 @@ chmod 755 "$pt_real/consult-agy-prompts"
 run_promptdir "$pt"
 check "prompt-dir：資料夾權限被放寬過（755），修回 700" test "$code" -eq 0 -a "$(dir_mode "$pt_real/consult-agy-prompts")" = "drwx------"
 
-pt3="$tmp/pt-symlink"; mkdir "$pt3" "$tmp/pt-symlink-target"
+pt3="$tmp/pt-symlink"; mkdir -m 755 "$pt3" "$tmp/pt-symlink-target"   # 明確給 755：在 umask 077 下，指向的資料夾本來就是 700，下面的「沒被改權限」就分不出來了
 ln -s "$tmp/pt-symlink-target" "$pt3/consult-agy-prompts"
 run_promptdir "$pt3"
 check "prompt-dir：專用資料夾是符號連結，拒絕" test "$code" -ne 0
@@ -1528,7 +1649,9 @@ extra_env=""
 #   sleep    agy 本身收到 TERM 就結束（沒有子程序）。
 #   tree     agy 收到 TERM 就結束，但它的子程序、孫程序都忽略 TERM：agy 一死，這兩個被掛到 PID 1 底下，
 #            只有對整個程序群組送訊號才殺得到。
-#   stubborn agy 與它的子程序都忽略 TERM：要靠 KILL。
+#   stubborn agy 與它的子程序都忽略 TERM：要靠 KILL（子程序被殺之後 agy 仍活著，不會自己結束）。
+#   sidechild    agy 的子程序用 setsid 另開工作階段、只認 TERM：不在群組裡，要靠「對直接子程序先送 TERM」。
+#   sidestubborn agy 與另開工作階段的子程序都忽略 TERM：要靠「對直接子程序送 KILL」。
 signal_test() {  # signal_test <TERM|HUP|INT> <假 agy 的模式> <要等到出現的記錄檔> <說明>
   local sig=$1 fake=$2 ready=$3 label=$4 status="" p pids="" alive="" n=0 f
   rm -rf "$log"; mkdir -p "$log"
@@ -1602,6 +1725,9 @@ PY
   else pass=$((pass + 1)); fi
   case "$fake" in
     tree) [ -s "$log/grandpid" ] && [ -s "$log/childpid" ] || mismatch "${label}：收到 ${sig}" "假 agy 的子程序與孫程序沒有都啟動，測試沒有意義" ;;
+    sidechild|sidestubborn)
+      [ -s "$log/childpid" ] && [ "$(cat "$log/childsid" 2>/dev/null)" = own-session ] \
+        || mismatch "${label}：收到 ${sig}" "假 agy 的子程序沒有另開工作階段，測試沒有意義" ;;
   esac
   scratch_clean
   if [ -e "$out" ]; then mismatch "${label}：收到 ${sig}，不能留下輸出檔" "舊內容還在"; else pass=$((pass + 1)); fi
@@ -1613,6 +1739,9 @@ signal_test INT  tree grandpid "agy 先死、子孫忽略 TERM"
 signal_test TERM stubborn childpid "agy 與子程序都忽略 TERM"
 signal_test TERM polite childready "子程序聽得懂 TERM"
 check "TERM 送到整個程序群組：子程序收到 TERM 並做完收尾（不只是被 KILL）" test -s "$log/child-term"
+check "TERM 送到整個程序群組：孫程序收到 TERM 並做完收尾（直接對子程序送 TERM 碰不到它）" test -s "$log/grand-term"
+signal_test TERM sidechild childready "agy 的子程序另開工作階段、只認 TERM"
+signal_test TERM sidestubborn childready "agy 與另開工作階段的子程序都忽略 TERM"
 
 # agy 正常跑完、卻留下一個在背景的子程序：腳本結束時也要掃掉（群組還在就送訊號）。
 rm -rf "$log"; mkdir -p "$log"
@@ -1639,6 +1768,61 @@ strayfake=$(cat "$log/pid" 2>/dev/null || true)
 [ -z "$strayfake" ] || echo "$strayfake" >> "$tmp/fakepids"
 if [ -n "$strayfake" ] && kill -0 "$strayfake" 2>/dev/null; then mismatch "程序群組沒有建起來：agy 要被結束" "還在執行（PID ${strayfake}）"
 else pass=$((pass + 1)); fi
+
+# 訊號剛好落在「agy 已經啟動、群組編號還沒確認」之間：用 BASH_ENV 定義一個 kill 函式，在腳本第一次檢查群組
+# （kill -0 -- -<agy 的 PID>）時，先等假 agy 準備好，再對腳本自己送 TERM。這時群組編號還是空的，
+# 結束 agy 只能靠它本身的 PID：不能什麼訊號都不送。
+term_hook() {  # term_hook <假 agy 要先寫出來的記錄檔名>
+  {
+    printf '_hook_flag=%q\n_hook_log=%q\n_hook_ready=%q\n' "$tmp/term-fired" "$log" "$1"
+    cat <<'HOOK'
+kill() {
+  local _hook_n=0
+  if [ "${1:-}" = -0 ] && [ "${2:-}" = -- ] && [ ! -e "$_hook_flag" ]; then
+    : > "$_hook_flag"
+    while [ ! -s "$_hook_log/$_hook_ready" ] && [ "$_hook_n" -lt 100 ]; do sleep 0.05; _hook_n=$((_hook_n + 1)); done
+    builtin kill -TERM $$
+  fi
+  builtin kill "$@"
+}
+HOOK
+  } > "$tmp/term-hook.sh"
+}
+early_signal_test() {  # early_signal_test <假 agy 的模式> <要等到出現的記錄檔> <說明>
+  local fake=$1 ready=$2 label=$3 p pids="" alive="" n=0 f started=$SECONDS
+  rm -f "$tmp/term-fired"
+  term_hook "$ready"
+  extra_env="BASH_ENV=$tmp/term-hook.sh"
+  consult "$fake" "$repo" plan "$prompt" "$out"
+  extra_env=""
+  for f in pid childpid; do
+    [ ! -s "$log/$f" ] || pids="$pids $(cat "$log/$f")"
+  done
+  for p in $pids; do echo "$p" >> "$tmp/fakepids"; done
+  [ ! -s "$log/grandpid" ] || cat "$log/grandpid" >> "$tmp/fakepids"   # 孫程序不在這裡檢查（這條路徑碰不到它），只登記，測試結束時清掉
+  check "${label}：測試用的 kill 函式確實在群組檢查時送出了 TERM" test -e "$tmp/term-fired"
+  check "${label}：假 agy 已經啟動並記下 PID（測試有意義）" test -s "$log/$ready"
+  check "${label}：腳本被訊號中止，結束碼不是 0" test "$code" -ne 0
+  # 假 agy 自己會睡 30 秒：沒有送訊號的話，腳本會乾等到它睡完才結束（之後 agy 也就「消失」了，單看 agy 在不在看不出來）。
+  # 正常情況 3 秒緩衝加上收尾不到 10 秒，所以 15 秒內沒結束就是沒有結束 agy。
+  check "${label}：腳本在 15 秒內結束，不是乾等 agy 自己跑完" test $((SECONDS - started)) -lt 15
+  check "${label}：不能留下輸出檔" gone "$out"
+  while [ "$n" -lt 80 ]; do
+    alive=""
+    for p in $pids; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+    [ -n "$alive" ] || break
+    sleep 0.1; n=$((n + 1))
+  done
+  if [ -n "$alive" ]; then mismatch "${label}：agy 與它的子程序都要結束" "還在執行（PID${alive}）；全部是${pids}"
+  else pass=$((pass + 1)); fi
+  if [ "$fake" = polite ]; then   # 假 agy 與它的子程序都聽得懂 TERM、收到會留下記號：證明送的是 TERM，不是一上來就 KILL
+    check "${label}：agy 本身收到 TERM" test -s "$log/agy-term"
+    check "${label}：agy 的子程序收到 TERM" test -s "$log/child-term"
+  fi
+}
+early_signal_test sleep pid "訊號落在群組確認之前（agy 聽得懂 TERM）"
+early_signal_test polite childready "訊號落在群組確認之前（agy 與子程序都聽得懂 TERM）"
+early_signal_test stubborn childpid "訊號落在群組確認之前（agy 與子程序都忽略 TERM，要靠 KILL）"
 
 # 這些情境都沒有動到版本庫本身。
 check "測試沒有改動版本庫的 HEAD" test "$(git -C "$repo" rev-parse HEAD)" = "$head_sha"

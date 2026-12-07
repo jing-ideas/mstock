@@ -1605,6 +1605,132 @@
           "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\" and state in (\"DONE\", \"ERROR\"))"
         ]
       ]
+    },
+    {
+      "name": "產生差異時不關掉系統層的屬性檔（拿掉 GIT_ATTR_NOSYSTEM=1）",
+      "replace": [
+        [
+          "GIT_ATTR_NOSYSTEM=1 git -C \"$root\"",
+          "git -C \"$root\""
+        ]
+      ]
+    },
+    {
+      "name": "訊號落在群組確認之前時，不對 agy 送任何訊號",
+      "replace": [
+        [
+          "elif [ -z \"$pgid\" ] && [ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null; then",
+          "elif false; then"
+        ]
+      ]
+    },
+    {
+      "name": "訊號落在群組確認之前時，不對 agy 本身送 TERM（等到逾時才 KILL）",
+      "replace": [
+        [
+          "    kill -TERM \"$pid\" 2>/dev/null || true\n",
+          "    :\n"
+        ]
+      ]
+    },
+    {
+      "name": "訊號落在群組確認之前時，不對 agy 的直接子程序送 TERM",
+      "replace": [
+        [
+          "    pkill -TERM -P \"$pid\" 2>/dev/null || true\n    kill -TERM \"$pid\"",
+          "    :\n    kill -TERM \"$pid\""
+        ]
+      ]
+    },
+    {
+      "name": "訊號落在群組確認之前時，TERM 殺不掉也不對 agy 送 KILL",
+      "replace": [
+        [
+          "      kill -KILL \"$pid\" 2>/dev/null || true\n",
+          "      :\n"
+        ]
+      ]
+    },
+    {
+      "name": "訊號落在群組確認之前時，TERM 殺不掉也不對直接子程序送 KILL",
+      "replace": [
+        [
+          "\n      pkill -KILL -P \"$pid\" 2>/dev/null || true\n      kill -KILL \"$pid\"",
+          "\n      :\n      kill -KILL \"$pid\""
+        ]
+      ]
+    },
+    {
+      "name": "對群組送 TERM 之前，不先對 agy 的直接子程序送 TERM",
+      "replace": [
+        [
+          "    [ -z \"$pid\" ] || pkill -TERM -P \"$pid\" 2>/dev/null || true\n",
+          "    :\n"
+        ]
+      ]
+    },
+    {
+      "name": "TERM 殺不掉時，不先對 agy 的直接子程序送 KILL",
+      "replace": [
+        [
+          "      [ -z \"$pid\" ] || pkill -KILL -P \"$pid\" 2>/dev/null || true\n",
+          "      :\n"
+        ]
+      ]
+    },
+    {
+      "name": "找不到 pkill 也繼續執行",
+      "replace": [
+        [
+          "command -v pkill >/dev/null 2>&1 || die \"找不到 pkill，結束 agy 時沒辦法一併結束它的子程序。\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "已提交的檔案裡有 REVIEW-DIFF.patch 也放行",
+      "replace": [
+        [
+          "[Rr][Ee][Vv][Ii][Ee][Ww]-[Dd][Ii][Ff][Ff].[Pp][Aa][Tt][Cc][Hh])",
+          "NO-SUCH-NAME.patch)"
+        ]
+      ]
+    },
+    {
+      "name": "REVIEW-DIFF.patch 的比對分大小寫（只擋全大寫的那一種）",
+      "replace": [
+        [
+          "[Rr][Ee][Vv][Ii][Ee][Ww]-[Dd][Ii][Ff][Ff].[Pp][Aa][Tt][Cc][Hh])",
+          "REVIEW-DIFF.patch)"
+        ]
+      ]
+    },
+    {
+      "name": "REVIEW-DIFF.patch 的檢查只看完整路徑、不看第一段（資料夾同名時放行）",
+      "replace": [
+        [
+          "case \"${entry_path%%/*}\" in",
+          "case \"$entry_path\" in"
+        ]
+      ]
+    },
+    {
+      "name": "plan 模式也擋已提交的 REVIEW-DIFF.patch",
+      "replace": [
+        [
+          "  if [ \"$mode\" = review ]; then\n    # review 會在根目錄寫入 REVIEW-DIFF.patch",
+          "  if true; then\n    # review 會在根目錄寫入 REVIEW-DIFF.patch"
+        ]
+      ]
+    },
+    {
+      "name": "REVIEW-DIFF.patch 的比對放寬成「結尾相同」（名字只是相似的檔案也被擋）",
+      "replace": [
+        [
+          "[Rr][Ee][Vv][Ii][Ee][Ww]-[Dd][Ii][Ff][Ff].[Pp][Aa][Tt][Cc][Hh])",
+          "*[Rr][Ee][Vv][Ii][Ee][Ww]-[Dd][Ii][Ff][Ff].[Pp][Aa][Tt][Cc][Hh])"
+        ]
+      ]
     }
   ]
 }
