@@ -9,7 +9,8 @@ set -euo pipefail
 out=${1:?用法：accept.sh <輸出目錄>}
 mkdir -p "$out"
 root=$(git rev-parse --show-toplevel)
-work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
+# 取實體路徑：consult-agy.sh 的專用提示資料夾是用實體路徑比對的，輸出裡的暫存路徑也才換得乾淨。
+work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")" && pwd -P)
 dash_pids=""   # 用 wtp 那一段同時開的兩個看板（各自的程序群組）；不論哪一步失敗，都要關掉
 stop_dashboards() {
   local p
@@ -117,7 +118,11 @@ mkdir -p "$demo/data"
 printf 'symbol,shares\nDEMA,10\n' > "$demo/data/holdings.csv"
 printf '還沒提交的筆記\n' > "$demo/notes.txt"
 printf '# 示範專案（工作區裡改過、還沒提交）\n' > "$demo/README.md"
-printf '請為「新增一頁」寫一份方案。\n' > "$work/prompt.md"
+# consult-agy.sh 的暫存資料夾指到這次演練自己的位置，專用提示資料夾就會建在 <暫存資料夾>/tmp/ 底下。
+mkdir -p "$work/tmp"
+pdir=$(cd "$demo" && TMPDIR="$work/tmp" bash "$consult" prompt-dir)
+must_be "專用提示資料夾的位置" "$pdir" "$work/tmp/consult-agy-prompts"
+printf '請為「新增一頁」寫一份方案。\n' > "$pdir/prompt.md"
 
 run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的參數…>；結果在 said 與 rc
   local mode=$1 log=$2
@@ -125,7 +130,7 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   printf '%s' "$mode" > "$fake_ctl/mode"
   printf '%s' "$log" > "$fake_ctl/log"
   rc=0
-  said=$(cd "$demo" && PATH="$fake_bin:$PATH" TMPDIR="${consult_tmpdir:-${TMPDIR:-/tmp}}" bash "$consult" "$@" 2>&1) || rc=$?
+  said=$(cd "$demo" && PATH="$fake_bin:$PATH" TMPDIR="$work/tmp" bash "$consult" "$@" 2>&1) || rc=$?
 }
 
 {
@@ -134,8 +139,14 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   echo "還沒提交的 notes.txt；README.md 在工作區裡另有一份還沒提交的修改。"
   echo "用一個假的 agy 代替 Gemini，記下它被放在哪裡、看得到哪些檔案、讀到的 README.md 是哪個版本。"
   echo
-  echo "\$ consult-agy.sh plan prompt.md plan.md"
-  run_consult ok "$work/seen.txt" plan "$work/prompt.md" "$work/plan.md"
+  echo "提示檔只能放在專用的提示資料夾裡（只有自己能讀寫），先問出它的位置，把提示寫進去："
+  echo "\$ consult-agy.sh prompt-dir"
+  printf '%s\n' "$pdir" | tidy
+  must_be "專用提示資料夾的權限" "$(LC_ALL=C ls -ld "$pdir" | cut -c1-10)" "drwx------"
+  echo "權限：drwx------（只有自己）"
+  echo
+  echo "\$ consult-agy.sh plan <專用提示資料夾>/prompt.md plan.md"
+  run_consult ok "$work/seen.txt" plan "$pdir/prompt.md" "$work/plan.md"
   printf '%s\n結束碼：%s\n\n' "$said" "$rc" | tidy
   must_be "出方案的結束碼" "$rc" 0
   seen=$(cat "$work/seen.txt")
@@ -164,6 +175,7 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   echo
   echo "## 二、結果不能用時"
   echo "每種情境都事先在輸出檔放一份上一次的舊內容，確認失敗後它不在了，不會被誤當成這次 Gemini 的回答。"
+  echo "agy 的原始輸出留在輸出檔旁邊（只在本機、只有自己能讀），事後看得出它到底回了什麼。"
   echo
   for case_ in denied cut noresult badstatus crash; do
     case "$case_" in
@@ -175,49 +187,58 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
     esac
     echo "情境：${desc}"
     printf '上一次留下的舊內容\n' > "$work/plan-${case_}.md"
-    echo "\$ consult-agy.sh plan prompt.md plan-${case_}.md"
-    run_consult "$case_" "$work/seen-${case_}.txt" plan "$work/prompt.md" "$work/plan-${case_}.md"
+    echo "\$ consult-agy.sh plan <專用提示資料夾>/prompt.md plan-${case_}.md"
+    run_consult "$case_" "$work/seen-${case_}.txt" plan "$pdir/prompt.md" "$work/plan-${case_}.md"
     printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy
     must_contain "結果不能用時的訊息（${case_}）" "$said" "$expect_said"
     [ "$rc" -ne 0 ] || { echo "意外：結果不能用時結束碼是 0（${case_}）" >&2; exit 1; }
     [ ! -e "$work/plan-${case_}.md" ] || { echo "意外：失敗後 plan-${case_}.md 還在，可能被誤當成 Gemini 的回答" >&2; exit 1; }
-    echo "輸出檔 plan-${case_}.md：已不存在"
+    raw="$work/plan-${case_}.md.agy-raw.jsonl"
+    [ -f "$raw" ] || { echo "意外：失敗後沒有留下原始輸出 ${raw}" >&2; exit 1; }
+    must_be "原始輸出檔的權限（${case_}）" "$(stat -f %Lp "$raw")" "600"
+    echo "輸出檔 plan-${case_}.md：已不存在；原始輸出留在 plan-${case_}.md.agy-raw.jsonl（權限 600）"
     echo
   done
-  echo "## 三、提示檔不在暫存資料夾時"
-  echo "提示檔的內容會原樣送出，所以只接受暫存資料夾裡的檔案；版本庫裡的檔案不論有沒有提交，一律擋下。"
-  echo "最後一個情境模擬家目錄裡的設定檔：它不在任何版本庫裡，但也不在暫存資料夾裡。"
-  echo "（示範時把暫存資料夾指到另一個位置，讓這個檔案落在暫存資料夾之外。）"
-  mkdir -p "$work/fake-home/.config/gh" "$work/other-tmp"
+  echo "## 三、提示檔不在專用提示資料夾時"
+  echo "提示檔的內容會原樣送出，所以只收專用提示資料夾裡、自己的一般檔案；其他位置一律擋下，不判斷那個位置「安不安全」。"
+  mkdir -p "$work/fake-home/.config/gh"
   printf 'oauth_token: fake-not-real\n' > "$work/fake-home/.config/gh/hosts.yml"
-  for case_ in env notes readme home; do
-    consult_tmpdir=""
-    reason="在 git 版本庫裡"
+  ln -s "$demo/.env" "$pdir/key.md"
+  for case_ in env notes home link loose; do
+    pfile="$pdir/prompt.md"
     case "$case_" in
-      env)   desc="不小心把被忽略的 .env 當成提示檔。"; pfile="$demo/.env"; shown=".env" ;;
-      notes) desc="把還沒提交的 notes.txt 當成提示檔。"; pfile="$demo/notes.txt"; shown="notes.txt" ;;
-      readme) desc="把已提交、但工作區裡另有還沒提交修改的 README.md 當成提示檔。"; pfile="$demo/README.md"; shown="README.md" ;;
+      env)   desc="不小心把版本庫裡被忽略的 .env 當成提示檔。"; pfile="$demo/.env"; shown=".env"; reason="不是直接放在專用提示資料夾" ;;
+      notes) desc="把版本庫裡還沒提交的 notes.txt 當成提示檔。"; pfile="$demo/notes.txt"; shown="notes.txt"; reason="不是直接放在專用提示資料夾" ;;
       home)  desc="把家目錄裡存著權杖的設定檔 ~/.config/gh/hosts.yml 當成提示檔。"
-             pfile="$work/fake-home/.config/gh/hosts.yml"; shown="~/.config/gh/hosts.yml"
-             consult_tmpdir="$work/other-tmp"; reason="不在暫存資料夾裡" ;;
+             pfile="$work/fake-home/.config/gh/hosts.yml"; shown="~/.config/gh/hosts.yml"; reason="不是直接放在專用提示資料夾" ;;
+      link)  desc="專用提示資料夾裡放了一個指向 .env 的捷徑（符號連結）key.md。"
+             pfile="$pdir/key.md"; shown="<專用提示資料夾>/key.md"; reason="是符號連結" ;;
+      loose) desc="專用提示資料夾的權限被放寬成別人也能讀（755），提示檔本身沒問題。"
+             shown="<專用提示資料夾>/prompt.md"; reason="權限不是 700"; chmod 755 "$pdir" ;;
     esac
     echo "情境：${desc}"
     echo "\$ consult-agy.sh plan ${shown} plan-${case_}.md"
     run_consult ok "$work/seen-${case_}.txt" plan "$pfile" "$work/plan-${case_}.md"
-    printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy
+    printf '%s\n結束碼：%s\n' "$said" "$rc" | tidy | sed 's/。提示檔與補充說明檔要先寫進專用資料夾.*/。（後面是怎麼改的說明，略）/'
     [ "$rc" -ne 0 ] || { echo "意外：提示檔是 ${shown} 時結束碼是 0" >&2; exit 1; }
     must_contain "提示檔是 ${shown} 時的訊息" "$said" "不送出"
     must_contain "提示檔是 ${shown} 時的理由" "$said" "$reason"
     [ ! -e "$work/seen-${case_}.txt" ] || { echo "意外：提示檔是 ${shown} 時仍呼叫了 agy" >&2; exit 1; }
     must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "fake-not-real"
     must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "還沒提交的筆記"
-    must_not_contain "提示檔是 ${shown} 時的訊息" "$said" "工作區裡改過"
     echo "agy 沒有被呼叫，訊息裡也沒有檔案的內容。"
     echo
   done
-  consult_tmpdir=""
+  rm "$pdir/key.md"
+  echo "\$ consult-agy.sh prompt-dir   # 權限放寬了，重新執行一次就會收緊回 700"
+  pdir_again=$(cd "$demo" && TMPDIR="$work/tmp" bash "$consult" prompt-dir)
+  must_be "重新執行 prompt-dir 的結果" "$pdir_again" "$pdir"
+  must_be "收緊之後的權限" "$(LC_ALL=C ls -ld "$pdir" | cut -c1-10)" "drwx------"
+  echo "權限：drwx------"
+  echo
   echo "## 四、請 Gemini 審查一段提交"
-  echo "情境：功能分支上有兩個提交，第一個也把 REVIEW.md 改寬鬆了；工作區裡另有還沒提交的修改與檔案。"
+  echo "情境：功能分支上有兩個提交，第一個也把 REVIEW.md 改寬鬆了；第二個加了一張截圖，以及一個寫著「*.py 不顯示差異」的 .gitattributes；"
+  echo "工作區裡另有還沒提交的修改與檔案。"
   echo "審查時 Gemini 要拿 main 上的規則來看，只看這兩個提交的差異，看不到還沒提交的東西。"
   git -C "$demo" stash -q --include-untracked
   git -C "$demo" switch -q -c feat/demo
@@ -225,7 +246,11 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   printf '# 審查規則（被這個提交改寬鬆了）\n' > "$demo/REVIEW.md"
   commit_all "$demo" "改了問候語，也改了規則"
   printf 'def add(a, b):\n    return a + b\n' > "$demo/src/util.py"
-  commit_all "$demo" "加了一個小工具"
+  # 一張截圖（二進位檔），以及一個想讓 Gemini 看不到程式差異的 .gitattributes
+  mkdir -p "$demo/docs"
+  printf '\211PNG\r\n\032\n\000\000\000\rIHDR-fake-image-bytes\000\001\002' > "$demo/docs/shot.png"
+  printf '*.py -diff\n' > "$demo/.gitattributes"
+  commit_all "$demo" "加了一個小工具、一張截圖，也加了 .gitattributes"
   git -C "$demo" stash pop -q
   echo "\$ consult-agy.sh review main review.md"
   run_consult review-ok "$work/seen-review.txt" review main "$work/review.md"
@@ -237,13 +262,17 @@ run_consult() {  # run_consult <FAKE_AGY 模式> <記錄檔> <consult-agy.sh 的
   must_contain "Gemini 看到的差異" "$patch" '+print("hello, world")'
   must_contain "Gemini 看到的差異" "$patch" '+def add(a, b):'
   must_not_contain "Gemini 看到的差異" "$patch" "工作區裡改過"
+  must_contain "Gemini 看到的差異" "$patch" "Binary files /dev/null and b/docs/shot.png differ"
+  must_not_contain "Gemini 看到的差異" "$patch" "IHDR"
   must_be "Gemini 拿到的審查規則" "$rules" "# 審查規則（main 上的版本）"
   must_be "審查時 Gemini 看得到的檔案" "$(printf '%s' "$rfiles" | tr '\n' ' ')" \
-    ".claude .claude/mr.conf .gitignore README.md REVIEW-DIFF.patch REVIEW.md _rules-from-main _rules-from-main/README.md _rules-from-main/REVIEW.md src src/app.py src/util.py"
+    ".claude .claude/mr.conf .gitattributes .gitignore README.md REVIEW-DIFF.patch REVIEW.md _rules-from-main _rules-from-main/README.md _rules-from-main/REVIEW.md docs docs/shot.png src src/app.py src/util.py"
   echo "審查時 Gemini 看得到的檔案（沒有 .env、data、notes.txt、.git）："
   printf '%s\n' "$rfiles" | sed 's/^/  /'
   echo "Gemini 看到的差異（REVIEW-DIFF.patch）裡，與程式有關的行（兩個提交都在，沒有工作區裡還沒提交的修改）："
   printf '%s\n' "$patch" | grep -E '^[-+](print|def|    return)' | sed 's/^/  /'
+  echo "截圖在差異裡只有一行，沒有圖檔的位元組；.gitattributes 沒能讓程式的差異消失："
+  printf '%s\n' "$patch" | grep -E '^Binary files' | sed 's/^/  /'
   echo "它拿到的審查規則（_rules-from-main/REVIEW.md）：${rules}"
   echo
   echo "寫進 review.md 的回覆："
@@ -402,7 +431,21 @@ wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
       --fail-on-text NaN --fail-on-text nan --fail-on-text None >/dev/null
     echo "    首頁有「觀察名單」與「示範資料」標示，截圖 worktree-${b#feat/}-home.png"
     prev=$port
+    [ "$b" != feat/one ] || first_port=$port
   done
+  echo "  指定一個已被占用的連接埠時，不會改用別的，直接結束："
+  echo "  \$ cd <feat/two> && uv run stockwatch dashboard --demo --no-browser --port <連接埠 A>"
+  (cd "$wt_base/feat/two" && UV_OFFLINE=1 exec python3 -c "$SERVE_LAUNCHER" uv run --quiet stockwatch dashboard --demo --no-browser --port "$first_port") >"$work/dash-busy.log" 2>&1 &
+  busy=$!
+  for _ in $(seq 1 300); do kill -0 "$busy" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$busy" 2>/dev/null; then
+    kill -KILL -- "-$busy" 2>/dev/null || true; wait "$busy" 2>/dev/null || true
+    echo "意外：指定已被占用的連接埠時，看板 60 秒內沒有結束" >&2; exit 1
+  fi
+  busy_rc=0; wait "$busy" || busy_rc=$?
+  [ "$busy_rc" -ne 0 ] || { echo "意外：指定已被占用的連接埠時結束碼是 0" >&2; exit 1; }
+  must_contain "指定已被占用的連接埠時的訊息" "$(cat "$work/dash-busy.log")" "Port ${first_port} is not available"
+  echo "    結束碼不是 0，訊息是 Streamlit 的「Port <連接埠 A> is not available」"
   stop_dashboards
   for b in one two; do
     problems=$(grep -nE 'Traceback|Error|Exception|not available' "$work/dash-${b}.log" || true)
