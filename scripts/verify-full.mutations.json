@@ -1,0 +1,226 @@
+{
+  "說明": "scripts/verify-full.sh 的反向檢查清單：每一項只弄壞一處，verify-full.test.sh 都要抓到。",
+  "source": "scripts/verify-full.sh",
+  "copy": [
+    "scripts/verify-full.test.sh",
+    "scripts/verify.sh",
+    ".claude/settings.json",
+    ".claude/hooks/mr-gate.sh",
+    ".gitignore"
+  ],
+  "test": [
+    "bash",
+    "scripts/verify-full.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "不跑 verify.sh",
+      "replace": [
+        [
+          "run_step \"基線檢查 scripts/verify.sh\" 0 bash scripts/verify.sh\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "不跑 e2e.sh",
+      "replace": [
+        [
+          "run_step \"端到端檢查 scripts/e2e.sh\" 0 bash scripts/e2e.sh\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "忽略每一步的結束碼",
+      "replace": [
+        [
+          "out=$(clean_env \"$@\" 2>&1 </dev/null) || rc=$?",
+          "out=$(clean_env \"$@\" 2>&1 </dev/null) || true"
+        ]
+      ]
+    },
+    {
+      "name": "失敗的步驟不計入失敗數",
+      "replace": [
+        [
+          "    fail=$((fail + 1))\n    printf '  失敗  %s（結束碼 %s）\\n' \"$name\" \"$rc\"\n",
+          "    printf '  失敗  %s（結束碼 %s）\\n' \"$name\" \"$rc\"\n"
+        ]
+      ]
+    },
+    {
+      "name": "有失敗時最後一行仍說全部通過",
+      "replace": [
+        [
+          "if [ \"$fail\" -eq 0 ]; then\n  echo \"完整檢查",
+          "if true; then\n  echo \"完整檢查"
+        ]
+      ]
+    },
+    {
+      "name": "有失敗時結束碼仍是 0",
+      "replace": [
+        [
+          "個失敗\"\n  exit 1\n",
+          "個失敗\"\n"
+        ]
+      ]
+    },
+    {
+      "name": "清單裡的檔案缺少時當成略過",
+      "replace": [
+        [
+          "    steps=$((steps + 1)); fail=$((fail + 1))\n",
+          "    steps=$((steps + 1))\n"
+        ]
+      ]
+    },
+    {
+      "name": "不比對有沒有 *.test.sh 沒列進清單",
+      "replace": [
+        [
+          "    if [ \"$known\" = no ]; then",
+          "    if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "有 *.test.sh 沒列進清單時只印訊息不算失敗",
+      "replace": [
+        [
+          "; else fail=$((fail + 1)); fi\nfi",
+          "; else :; fi\nfi"
+        ]
+      ]
+    },
+    {
+      "name": "列不出版本庫的檔案時只印訊息不算失敗",
+      "replace": [
+        [
+          "  fail=$((fail + 1))\n  printf '  失敗  自我測試清單：無法列出",
+          "  printf '  失敗  自我測試清單：無法列出"
+        ]
+      ]
+    },
+    {
+      "name": "不看還沒加進 git 的 *.test.sh",
+      "replace": [
+        [
+          "git ls-files --cached --others --exclude-standard",
+          "git ls-files --cached"
+        ]
+      ]
+    },
+    {
+      "name": "由 verify.sh 執行的關卡自我測試不豁免",
+      "replace": [
+        [
+          " ${RUN_BY_VERIFY[@]+\"${RUN_BY_VERIFY[@]}\"}; do",
+          "; do"
+        ]
+      ]
+    },
+    {
+      "name": "已刪除、只留在索引裡的檔案也算沒列到",
+      "replace": [
+        [
+          "    [ -e \"$f\" ] || continue   # 已經刪掉、只是還留在索引裡的不算\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "不清空環境變數",
+      "replace": [
+        [
+          "clean_env() { env -i ",
+          "clean_env() { env "
+        ]
+      ]
+    },
+    {
+      "name": "允許清單多放了略過關卡測試的變數",
+      "replace": [
+        [
+          "  HOME PATH TMPDIR LANG",
+          "  VERIFY_SKIP_GATE_TEST HOME PATH TMPDIR LANG"
+        ]
+      ]
+    },
+    {
+      "name": "允許清單少了 HTTPS_PROXY",
+      "replace": [
+        [
+          "  HTTP_PROXY HTTPS_PROXY http_proxy",
+          "  HTTP_PROXY http_proxy"
+        ]
+      ]
+    },
+    {
+      "name": "值是空的變數也傳",
+      "replace": [
+        [
+          "  [ -z \"$value\" ] || env_args+=(\"$name=$value\")",
+          "  env_args+=(\"$name=$value\")"
+        ]
+      ]
+    },
+    {
+      "name": "查版本庫的 git 不在清空的環境裡執行",
+      "replace": [
+        [
+          "found=$(clean_env git ls-files",
+          "found=$(git ls-files"
+        ]
+      ]
+    },
+    {
+      "name": "含「略過」的行不印出來",
+      "replace": [
+        [
+          "  if [ -n \"$skipped\" ]; then printf '%s\\n' \"$skipped\" | sed 's/^/          /'; fi\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "自我測試失敗時只印最後 1 行",
+      "replace": [
+        [
+          "run_step \"$t\" 20 bash \"$t\"",
+          "run_step \"$t\" 1 bash \"$t\""
+        ]
+      ]
+    },
+    {
+      "name": "自我測試失敗時印出全部輸出",
+      "replace": [
+        [
+          "if [ \"$keep\" -gt 0 ]; then printf",
+          "if false; then printf"
+        ]
+      ]
+    },
+    {
+      "name": "不在版本庫根目錄執行",
+      "replace": [
+        [
+          "cd \"$(dirname \"$0\")/..\" || exit 1\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "清單少了 serve.test.sh",
+      "replace": [
+        [
+          "  .claude/skills/mr/serve.test.sh\n",
+          ""
+        ]
+      ]
+    }
+  ]
+}

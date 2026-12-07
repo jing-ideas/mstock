@@ -24,11 +24,15 @@ if [ -f .claude/settings.json ] && command -v jq >/dev/null 2>&1; then
 elif grep -q 'mr-gate.sh' .claude/settings.json 2>/dev/null; then ok "關卡已掛在 .claude/settings.json"
 else bad ".claude/settings.json 不存在，或沒有掛上 mr-gate.sh"; fi
 
+# 預設擋下：測試檔不在就是失敗。只有明確要求略過（verify.test.sh 用它避免遞迴）才略過，而且會印出「略過」。
+# 蓋章用的 scripts/verify-full.sh 一律清掉環境變數，所以蓋章時不可能被這個變數略過。
 if [ "${VERIFY_SKIP_GATE_TEST:-0}" = 1 ]; then
   skip "關卡自我測試" "已要求略過"
 elif [ -f .claude/hooks/mr-gate.test.sh ]; then
   if out=$(bash .claude/hooks/mr-gate.test.sh 2>&1); then ok "$(printf '%s\n' "$out" | tail -n 1)"
   else bad "關卡自我測試沒有通過"; printf '%s\n' "$out" | show; fi
+else
+  bad "找不到關卡自我測試 .claude/hooks/mr-gate.test.sh（沒有這個測試，就不知道關卡有沒有被弄壞）"
 fi
 
 # ------------------------------------------------------------ Shell 腳本的寫法

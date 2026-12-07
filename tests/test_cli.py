@@ -86,9 +86,36 @@ def test_dashboard_demo_passes_options_and_demo_source(launched):
     assert launched["env"]["STOCKWATCH_SOURCE"] == "demo"
 
 
-def test_dashboard_defaults_to_port_8501_and_browser(launched):
-    runner.invoke(app, ["dashboard", "--demo"])
-    assert launched["cmd"] == streamlit_command(8501, open_browser=True)
+def test_dashboard_without_port_lets_streamlit_pick_a_free_one(launched):
+    """沒指定連接埠時不傳 --server.port：Streamlit 從 8501 開始自己找空的。
+
+    一律傳 8501 的話，Streamlit 會當成使用者明確指定的，被占用就直接結束；
+    兩個工作區同時開看板時，第二個就打不開。
+    """
+    result = runner.invoke(app, ["dashboard", "--demo"])
+    assert result.exit_code == 0
+    assert "--server.port" not in launched["cmd"]
+    assert option(launched["cmd"], "--server.headless") == "false", "預設會打開瀏覽器"
+    assert launched["cmd"] == streamlit_command(None, open_browser=True)
+
+
+def test_dashboard_with_port_passes_exactly_that_port(launched):
+    runner.invoke(app, ["dashboard", "--demo", "--port", "8765"])
+    assert option(launched["cmd"], "--server.port") == "8765"
+    # 明確指定 8501 也照傳：使用者要的就是這一個。
+    runner.invoke(app, ["dashboard", "--demo", "--port", "8501"])
+    assert option(launched["cmd"], "--server.port") == "8501"
+
+
+def test_streamlit_command_without_port_has_no_port_option():
+    assert "--server.port" not in streamlit_command(None, open_browser=False)
+    assert option(streamlit_command(8765, open_browser=False), "--server.port") == "8765"
+
+
+def test_port_help_explains_the_automatic_fallback():
+    result = runner.invoke(app, ["dashboard", "--help"])
+    flat = "".join(result.output.split())  # 說明文字會依終端機寬度折行，先去掉空白與換行
+    assert "8501" in flat and "自動改用下一個" in flat
 
 
 def test_ctrl_c_closes_quietly_in_chinese(launched):

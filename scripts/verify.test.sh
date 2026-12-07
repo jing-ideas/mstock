@@ -38,7 +38,8 @@ chmod +x "$tmp/bin/git"
 verify_path=$PATH
 fake_fail=""
 
-run_verify() { PATH=$verify_path FAKE_GIT_FAIL=$fake_fail VERIFY_SKIP_GATE_TEST=1 bash scripts/verify.sh 2>&1; }
+skip_gate=1   # 預設略過關卡自我測試（它很慢，而且測試的是別的東西）；測「關卡自我測試」本身的情境才改成 0
+run_verify() { PATH=$verify_path FAKE_GIT_FAIL=$fake_fail VERIFY_SKIP_GATE_TEST=$skip_gate bash scripts/verify.sh 2>&1; }
 
 # 預期失敗的情境一律要指定「理由」：基線檢查印出的失敗項目必須包含這段文字。
 # 只看結束碼不夠：別的檢查碰巧也失敗時，原本要測的那一項壞了也看不出來。
@@ -128,6 +129,27 @@ expect fail "Shell 寫法的搜尋本身出錯時，檢查要算失敗" "Shell �
 fake_fail=".example"
 expect fail "金鑰的搜尋本身出錯時，檢查要算失敗" "金鑰掃描本身執行失敗"
 fake_fail=""; verify_path=$PATH
+
+# 關卡自我測試本身：不略過時，缺檔、失敗都要算失敗；只有明確要求略過才略過，而且要印出「略過」。
+skip_gate=0
+fresh; rm -f .claude/hooks/mr-gate.test.sh
+expect fail "關卡自我測試不見了（沒有要求略過）" "找不到關卡自我測試"
+
+fresh; printf '#!/bin/sh\necho "替身的關卡自我測試：失敗"\nexit 1\n' > .claude/hooks/mr-gate.test.sh
+expect fail "關卡自我測試沒有通過" "關卡自我測試沒有通過"
+
+fresh; printf '#!/bin/sh\necho "替身的關卡自我測試：197 項通過，0 項不符"\nexit 0\n' > .claude/hooks/mr-gate.test.sh
+expect pass "關卡自我測試通過"
+out=$(run_verify)
+if printf '%s\n' "$out" | grep -qF "替身的關卡自我測試：197 項通過"; then pass=$((pass + 1))
+else failed=$((failed + 1)); echo "  不符  關卡自我測試通過時，基線檢查應該印出它的最後一行"; fi
+
+skip_gate=1
+fresh; rm -f .claude/hooks/mr-gate.test.sh
+out=$(run_verify); code=$?
+if [ "$code" -ne 0 ]; then failed=$((failed + 1)); echo "  不符  明確要求略過關卡自我測試時，缺檔不該算失敗（結束碼 ${code}）"
+elif ! printf '%s\n' "$out" | grep -qF "略過  關卡自我測試"; then failed=$((failed + 1)); echo "  不符  略過關卡自我測試時，要印出「略過  關卡自我測試」"
+else pass=$((pass + 1)); fi
 
 printf 'verify.sh 守衛測試：%d 項通過，%d 項不符\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

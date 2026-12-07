@@ -2,32 +2,61 @@
 # 完整檢查：蓋章時（.claude/mr.conf 的 BASELINE_CMD）執行。平常開發跑 scripts/verify.sh 就好。
 # 依序執行，每一步一行結果，任何一步失敗整體就失敗（失敗後仍會跑完其餘步驟，讓一次看到全部問題）：
 #   一、scripts/verify.sh：每天的基線檢查。
-#   二、審查機制自己的自我測試：每日基線不跑，因為它們慢、有的要開瀏覽器。清單是明列的，
-#       清單裡的檔案找不到算失敗，不是略過；新增這類測試時要加進下面的清單。
+#   二、審查機制自己的自我測試：每日基線不跑，因為它們慢、有的要開瀏覽器。
+#       清單（下面的 SELF_TESTS）是明列的：清單裡的檔案找不到算失敗，不是略過；
+#       版本庫裡有 *.test.sh 沒列進清單也算失敗，否則新增的測試永遠不會在蓋章時跑。
 #   三、scripts/e2e.sh：端到端檢查（啟動看板、用瀏覽器看頁面）。
 # 需相容 macOS 內建的 bash 3.2。
+#
+# 每一步都在清空的環境裡執行，只傳下面 ALLOWED_ENV 明列的變數（而且有值才傳）。
+# 蓋章時的檢查不能被呼叫者的環境悄悄削弱：例如 VERIFY_SKIP_GATE_TEST=1 會略過關卡自我測試、
+# SHOT_TEST_SKIP_STREAMLIT=1 會略過 Streamlit 的情境、SHOT_TEST_UV_ARGS 會換掉要測的套件版本。
+# 做法是預設全部擋下、只放行明列的，不是列舉要清掉哪些變數（列不完）。
+# 某一步的輸出裡只要有含「略過」的行，就算這一步通過也會印出來，讓蓋章時看得到有什麼被略過。
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-# 審查機制的自我測試。關卡的自我測試（mr-gate.test.sh）已在 verify.sh 裡跑，這裡不重複。
+# 審查機制的自我測試。新增 *.test.sh 時要加進這裡，沒列到的會讓這支腳本失敗（見下面的比對）。
 SELF_TESTS=(
   .claude/skills/mr/consult-agy.test.sh
   .claude/skills/mr/mutate.test.sh
+  .claude/skills/mr/serve.test.sh
   .claude/skills/mr/shot.test.sh
   scripts/e2e.test.sh
+  scripts/verify-full.test.sh
   scripts/verify.test.sh
 )
+
+# 由 scripts/verify.sh 執行的自我測試（那邊缺檔算失敗），所以不必列在上面，也不算「沒列到」。
+RUN_BY_VERIFY=(
+  .claude/hooks/mr-gate.test.sh
+)
+
+# 允許傳進每一步的環境變數：使用者與工具找得到家目錄與指令所需的，加上代理伺服器的設定（這台電腦
+# 設了 HTTP_PROXY、HTTPS_PROXY；本機的連線檢查另外用 --noproxy）。其餘一律不傳。
+ALLOWED_ENV=(
+  HOME PATH TMPDIR LANG LC_ALL LC_CTYPE USER LOGNAME SHELL TERM
+  HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy ALL_PROXY all_proxy
+)
+env_args=()
+for name in "${ALLOWED_ENV[@]}"; do
+  value=${!name:-}
+  [ -z "$value" ] || env_args+=("$name=$value")
+done
 
 fail=0
 steps=0
 
-# 執行一步：run_step <名稱> <顯示輸出的行數（0 是全部）> <指令…>
-# 成功印一行（名稱加指令輸出的最後一行），失敗印出輸出的最後幾行。
+# 在清空的環境裡執行指令。（空陣列在 bash 3.2 加 set -u 會出錯，所以用 ${陣列[@]+…} 的寫法。）
+clean_env() { env -i ${env_args[@]+"${env_args[@]}"} "$@"; }
+
+# 執行一步：run_step <名稱> <失敗時顯示輸出的最後幾行（0 是全部）> <指令…>
+# 成功印一行（名稱加指令輸出的最後一行），失敗印出輸出的最後幾行；含「略過」的行不論成敗都印出來。
 run_step() {
-  local name=$1 keep=$2 out rc=0
+  local name=$1 keep=$2 out rc=0 skipped
   shift 2
   steps=$((steps + 1))
-  out=$("$@" 2>&1 </dev/null) || rc=$?
+  out=$(clean_env "$@" 2>&1 </dev/null) || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '  通過  %s：%s\n' "$name" "$(printf '%s\n' "$out" | tail -n 1)"
   else
@@ -35,9 +64,34 @@ run_step() {
     printf '  失敗  %s（結束碼 %s）\n' "$name" "$rc"
     if [ "$keep" -gt 0 ]; then printf '%s\n' "$out" | tail -n "$keep"; else printf '%s\n' "$out"; fi | sed 's/^/          /'
   fi
+  skipped=$(printf '%s\n' "$out" | grep -F '略過' | head -n 20)
+  if [ -n "$skipped" ]; then printf '%s\n' "$skipped" | sed 's/^/          /'; fi
 }
 
 run_step "基線檢查 scripts/verify.sh" 0 bash scripts/verify.sh
+
+# 版本庫裡的每一個 *.test.sh，都要在清單裡（或是由 verify.sh 執行的）。包含還沒加進 git 的新檔案。
+steps=$((steps + 1))
+if ! found=$(clean_env git ls-files --cached --others --exclude-standard -- '*.test.sh' 2>&1); then
+  fail=$((fail + 1))
+  printf '  失敗  自我測試清單：無法列出版本庫的檔案，不能確認有沒有測試沒列進清單\n'
+  printf '%s\n' "$found" | head -n 5 | sed 's/^/          /'
+else
+  unlisted=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -e "$f" ] || continue   # 已經刪掉、只是還留在索引裡的不算
+    known=no
+    for t in ${SELF_TESTS[@]+"${SELF_TESTS[@]}"} ${RUN_BY_VERIFY[@]+"${RUN_BY_VERIFY[@]}"}; do
+      [ "$t" != "$f" ] || known=yes
+    done
+    if [ "$known" = no ]; then
+      unlisted=$((unlisted + 1))
+      printf '  失敗  %s：版本庫裡有這個自我測試，但沒列進 scripts/verify-full.sh 的 SELF_TESTS，蓋章時不會跑它。請把它加進清單（或刪掉這個檔案）。\n' "$f"
+    fi
+  done <<< "$found"
+  if [ "$unlisted" -eq 0 ]; then printf '  通過  自我測試清單：版本庫裡的 *.test.sh 都列進清單了\n'; else fail=$((fail + 1)); fi
+fi
 
 for t in "${SELF_TESTS[@]}"; do
   if [ -f "$t" ]; then

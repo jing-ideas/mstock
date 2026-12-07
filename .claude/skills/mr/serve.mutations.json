@@ -1,0 +1,141 @@
+{
+  "說明": "服務積木 serve.sh 的反向檢查清單：每一項只弄壞一處，serve.test.sh 都要抓到。",
+  "source": ".claude/skills/mr/serve.sh",
+  "copy": [
+    ".claude/skills/mr/serve.test.sh"
+  ],
+  "test": [
+    "bash",
+    ".claude/skills/mr/serve.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "就緒之後不確認聆聽的是不是自己的服務",
+      "replace": [
+        [
+          "      if serve_check_listener \"$port\"; then return 0; fi\n      break\n",
+          "      return 0\n"
+        ]
+      ]
+    },
+    {
+      "name": "不比對聆聽的程式是不是自己的服務",
+      "replace": [
+        [
+          "    if ! serve_is_descendant \"$pid\" \"$SERVE_PID\"; then",
+          "    if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "只看聆聽的程式的直接父程序，不往上找",
+      "replace": [
+        [
+          "  while [ \"$hops\" -lt 64 ]; do",
+          "  while [ \"$hops\" -lt 1 ]; do"
+        ]
+      ]
+    },
+    {
+      "name": "不要求啟動的服務還活著",
+      "replace": [
+        [
+          "  kill -0 \"$SERVE_PID\" 2>/dev/null || { echo \"服務（PID ${SERVE_PID}）已經結束，連接埠 ${port} 上回應的是別人的程式\" >&2; return 1; }\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "查不到任何聆聽的程式時放行",
+      "replace": [
+        [
+          "  [ -n \"$listeners\" ] || { echo \"查不到在連接埠 ${port} 聆聽的程式，無法確認回應的是剛啟動的服務\" >&2; return 1; }\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "沒有 lsof 時照常往下走",
+      "replace": [
+        [
+          "  if ! command -v lsof >/dev/null 2>&1; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "網址沒有寫連接埠時照常啟動",
+      "replace": [
+        [
+          "  if ! port=$(serve_url_port \"$ready_url\"); then\n",
+          "  port=$(serve_url_port \"$ready_url\"); if false; then\n"
+        ]
+      ]
+    },
+    {
+      "name": "確認失敗之後不收掉服務",
+      "replace": [
+        [
+          "  tail -n 20 \"$log\" | sed 's/^/  /' >&2\n  serve_stop\n  return 1",
+          "  tail -n 20 \"$log\" | sed 's/^/  /' >&2\n  return 1"
+        ]
+      ]
+    },
+    {
+      "name": "服務不在自己的程序群組裡啟動",
+      "replace": [
+        [
+          "  python3 -c \"$SERVE_LAUNCHER\" \"$@\" >\"$log\" 2>&1 &",
+          "  \"$@\" >\"$log\" 2>&1 &"
+        ]
+      ]
+    },
+    {
+      "name": "停止時只對服務本身送 TERM",
+      "replace": [
+        [
+          "  kill -TERM -- \"-$pid\" 2>/dev/null || kill -TERM \"$pid\" 2>/dev/null || true",
+          "  kill -TERM \"$pid\" 2>/dev/null || true"
+        ]
+      ]
+    },
+    {
+      "name": "逾時只對服務本身送 KILL",
+      "replace": [
+        [
+          "    kill -KILL -- \"-$pid\" 2>/dev/null || kill -KILL \"$pid\" 2>/dev/null || true",
+          "    kill -KILL \"$pid\" 2>/dev/null || true"
+        ]
+      ]
+    },
+    {
+      "name": "逾時之後不強制結束",
+      "replace": [
+        [
+          "  if serve_group_alive \"$pid\"; then   # 逾時",
+          "  if false; then   # 逾時"
+        ]
+      ]
+    },
+    {
+      "name": "群組裡還有沒有活著的程序一律回答沒有",
+      "replace": [
+        [
+          "'$1 == g && $2 !~ /^Z/ { found = 1 } END { exit !found }'",
+          "'END { exit 1 }'"
+        ]
+      ]
+    },
+    {
+      "name": "停止之後不清掉 SERVE_PID",
+      "replace": [
+        [
+          "  [ -n \"$pid\" ] || return 0\n  SERVE_PID=\"\"\n",
+          "  [ -n \"$pid\" ] || return 0\n"
+        ]
+      ]
+    }
+  ]
+}

@@ -37,18 +37,18 @@ demo_shot "stock?symbol=DEMA" "$tmp/stock-dema.png" \
   --expect-text "DEMA 日線（近一年）" \
   --expect-text "成交量（股）"
 
-# 關掉看板：送出結束的訊號，Streamlit 要跟著結束，不能留在背景占著連接埠。
-# 最多等 10 秒。還沒結束就強制結束並記為失敗：不設時限的話，看板不理會訊號時這裡會一直等下去。
+# 關掉看板：只對看板本身（SERVE_PID）送結束的訊號，也就是使用者按 Ctrl+C 或系統要它結束的情況。
+# 整棵程序（uv、stockwatch、Streamlit）都要在 10 秒內結束，不能留下孤兒占著連接埠。
+# 還沒結束就由 serve_stop 結束整個程序群組（先 TERM，逾時再 KILL，不會只殺到 uv 而留下孤兒）並記為失敗：
+# 不設時限的話，看板不理會訊號時這裡會一直等下去。
 stopped=no
 kill "$SERVE_PID" 2>/dev/null || true
 for _ in $(seq 100); do
-  if ! kill -0 "$SERVE_PID" 2>/dev/null; then stopped=yes; break; fi
+  if ! serve_group_alive "$SERVE_PID"; then stopped=yes; break; fi
   sleep 0.1
 done
-[ "$stopped" = yes ] || kill -9 "$SERVE_PID" 2>/dev/null || true
-wait "$SERVE_PID" 2>/dev/null || true
-SERVE_PID=""
-must_be "送出結束的訊號後，看板是否在 10 秒內結束" "$stopped" yes
+serve_stop
+must_be "送出結束的訊號後，整個看板（含 Streamlit）是否在 10 秒內結束" "$stopped" yes
 
 gone=no
 for _ in $(seq 50); do
