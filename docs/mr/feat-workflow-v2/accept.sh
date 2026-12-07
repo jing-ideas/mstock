@@ -366,6 +366,10 @@ git clone -q --no-hardlinks "$root" "$wtp_repo"
 git -C "$wtp_repo" checkout -q --detach
 git -C "$wtp_repo" branch -q -f main HEAD
 git -C "$wtp_repo" checkout -q main
+# 複本只留 main，不論從哪個分支或分離的 HEAD 執行，輸出都一樣。
+git -C "$wtp_repo" for-each-ref --format='%(refname:short)' refs/heads | while IFS= read -r br; do
+  [ "$br" = main ] || git -C "$wtp_repo" branch -q -D "$br"
+done
 printf 'API_KEY=fake-not-real\n' > "$wtp_repo/.env"
 mkdir -p "$wtp_repo/data"
 printf 'symbol,shares\nFAKE,1\n' > "$wtp_repo/data/holdings.csv"
@@ -461,7 +465,9 @@ wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
     git -C "$wtp_repo" show-ref -q --verify "refs/heads/$b" && { echo "意外：分支 ${b} 還在" >&2; exit 1; }
     echo "  資料夾與分支都已刪除"
   done
-  echo "剩下的分支：$(git -C "$wtp_repo" branch --format='%(refname:short)' | tr '\n' ' ' | wtidy)"
+  left=$(git -C "$wtp_repo" branch --format='%(refname:short)' | tr '\n' ' ' | wtidy)
+  must_be "刪完之後剩下的分支" "$left" "main"
+  echo "剩下的分支：${left}"
 } > "$out/worktrees.txt"
 
 # ---------------------------------------------------------------- 一個指令跑完所有 e2e 案例（批次 3）
