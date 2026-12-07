@@ -10,7 +10,17 @@ out=${1:?用法：accept.sh <輸出目錄>}
 mkdir -p "$out"
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
-cleanup() { rm -rf "$work"; }
+dash_pids=""   # 第五段同時開的兩個看板；不論哪一步失敗，都要關掉
+cleanup() {
+  local p
+  for p in $dash_pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+  if [ -n "${wtp_repo:-}" ] && [ -d "$wtp_repo" ]; then
+    git -C "$wtp_repo" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r w; do
+      [ "$w" = "$(cd "$wtp_repo" && pwd -P)" ] || git -C "$wtp_repo" worktree remove --force "$w" 2>/dev/null || true
+    done
+  fi
+  rm -rf "$work"
+}
 trap cleanup EXIT
 
 # 輸出裡的暫存路徑每次都不同，換成固定的字，同一個提交每次產生同樣的證據。
@@ -312,3 +322,93 @@ show() {  # show <指令> <修正前> <修正後>
   must_be "修正前，在主資料夾的 main 上提交" "$b" "放行"
   must_contain "修正後，在主資料夾的 main 上提交" "$a" "不要直接在 main 上提交"
 } > "$out/gate-worktree.txt"
+
+# ---------------------------------------------------------------- 用 wtp 建工作區（批次 3）
+# 在目前提交的一份複本上演練，不對真正的版本庫執行 wtp。複本的主資料夾放一個假的 .env，
+# 確認 wtp 建出的工作區不會帶著它。UV_OFFLINE=1：安裝套件只能用本機的快取，不連網路。
+command -v wtp >/dev/null 2>&1 || { echo "找不到 wtp（brew install satococoa/tap/wtp），這一段不能略過" >&2; exit 1; }
+wtp_repo="$work/wtp-demo/mstock"
+mkdir -p "$work/wtp-demo"
+git clone -q --no-hardlinks "$root" "$wtp_repo"
+git -C "$wtp_repo" checkout -q --detach
+git -C "$wtp_repo" branch -q -f main HEAD
+git -C "$wtp_repo" checkout -q main
+printf 'API_KEY=fake-not-real\n' > "$wtp_repo/.env"
+wt_base="$work/wtp-demo/mstock-worktrees"
+wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
+
+. "$root/.claude/skills/mr/serve.sh"
+{
+  echo "## 用 wtp 建工作區"
+  echo "在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）。"
+  echo
+  for b in feat/one feat/two; do
+    echo "\$ wtp add -b ${b} main"
+    said=$(cd "$wtp_repo" && UV_OFFLINE=1 wtp add -b "$b" main 2>&1) || { printf '%s\n' "$said" | wtidy >&2; echo "意外：wtp add 失敗" >&2; exit 1; }
+    must_contain "wtp add 的輸出" "$said" "uv sync --frozen --quiet"
+    wt="$wt_base/$b"
+    [ -d "$wt" ] || { echo "意外：工作區不在預期的位置 ${wt}" >&2; exit 1; }
+    [ -x "$wt/.venv/bin/python" ] || { echo "意外：${b} 沒有自己的 .venv" >&2; exit 1; }
+    [ ! -e "$wt/.env" ] || { echo "意外：${b} 帶著 .env" >&2; exit 1; }
+    must_be "${b} 的分支" "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" "$b"
+    echo "  位置：$(printf '%s' "$wt" | wtidy)"
+    echo "  分支：${b}；有自己的 .venv；沒有 .env"
+  done
+  echo
+  echo "兩個工作區同時用示範資料開看板，各自一個連接埠："
+  ports=""
+  for b in feat/one feat/two; do
+    wt="$wt_base/$b"
+    port=$(serve_free_port)
+    serve_start "http://127.0.0.1:${port}/_stcore/health" "$work/dash-${b#feat/}.log" \
+      uv run --quiet --project "$wt" stockwatch dashboard --demo --port "$port" --no-browser
+    dash_pids="$dash_pids $SERVE_PID"
+    ports="$ports $port"
+  done
+  set -- $ports
+  [ "$1" != "$2" ] || { echo "意外：兩個看板用同一個連接埠" >&2; exit 1; }
+  i=0
+  for b in feat/one feat/two; do
+    i=$((i + 1))
+    eval "port=\${$i}"
+    uv run --quiet "$root/.claude/skills/mr/shot.py" "http://127.0.0.1:${port}/" "$out/worktree-${b#feat/}-home.png" \
+      --streamlit --expect-text "觀察名單" --expect-text "示範資料（虛構，不是真實行情）" \
+      --fail-on-text NaN --fail-on-text nan --fail-on-text None >/dev/null
+    echo "  ${b}：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-${b#feat/}-home.png"
+  done
+  echo "  兩個連接埠不同：是"
+  for p in $dash_pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+  dash_pids=""
+  for b in one two; do
+    problems=$(grep -nE 'Traceback|Error|Exception' "$work/dash-${b}.log" || true)
+    must_be "feat/${b} 看板紀錄裡的錯誤" "$problems" ""
+  done
+  echo "  兩個看板都已關掉，紀錄裡沒有錯誤。"
+  echo
+  echo "做完的工作區連分支一起刪掉："
+  for b in feat/one feat/two; do
+    echo "\$ wtp remove --with-branch ${b}"
+    (cd "$wtp_repo" && wtp remove --with-branch "$b" >/dev/null 2>&1) || { echo "意外：wtp remove 失敗（${b}）" >&2; exit 1; }
+    [ ! -e "$wt_base/$b" ] || { echo "意外：${b} 的資料夾還在" >&2; exit 1; }
+    git -C "$wtp_repo" show-ref -q --verify "refs/heads/$b" && { echo "意外：分支 ${b} 還在" >&2; exit 1; }
+    echo "  資料夾與分支都已刪除"
+  done
+  echo "剩下的分支：$(git -C "$wtp_repo" branch --format='%(refname:short)' | tr '\n' ' ' | wtidy)"
+} > "$out/worktrees.txt"
+
+# ---------------------------------------------------------------- 一個指令跑完所有 e2e 案例（批次 3）
+{
+  echo "## 一個指令跑完所有 e2e 案例"
+  echo "案例放在 tests/e2e/，蓋章時由 scripts/verify-full.sh 自動執行。"
+  echo
+  echo "\$ scripts/e2e.sh"
+  said=$(cd "$root" && scripts/e2e.sh 2>&1) || { printf '%s\n' "$said" >&2; echo "意外：e2e 沒有通過" >&2; exit 1; }
+  printf '%s\n' "$said" | sed -E 's/[0-9]+(\.[0-9]+)? ?秒/<秒數>/g; s/:[0-9]{4,5}\//:<連接埠>\//g' | sed 's/^/  /'
+  must_contain "e2e 的最後一行" "$(printf '%s\n' "$said" | tail -n 1)" "e2e：1 個案例全部通過"
+  echo
+  echo "蓋章時跑的完整檢查（.claude/mr.conf）："
+  grep '^BASELINE_CMD=' "$root/.claude/mr.conf" | sed 's/^/  /'
+  echo "它依序執行：scripts/verify.sh、下列審查機制的自我測試（明列，缺檔算失敗）、scripts/e2e.sh。"
+  sed -n '/^SELF_TESTS=(/,/^)/p' "$root/scripts/verify-full.sh" | sed '1d;$d' | sed 's/^[[:space:]]*/  /'
+  must_contain "蓋章用的檢查" "$(grep '^BASELINE_CMD=' "$root/.claude/mr.conf")" "scripts/verify-full.sh"
+} > "$out/e2e.txt"
