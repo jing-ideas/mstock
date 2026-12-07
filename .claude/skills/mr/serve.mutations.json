@@ -136,6 +136,42 @@
           "  [ -n \"$pid\" ] || return 0\n"
         ]
       ]
+    },
+    {
+      "name": "啟動器不還原 SIGPIPE",
+      "replace": [
+        [
+          "for name in (\"SIGPIPE\", \"SIGXFSZ\"):",
+          "for name in (\"SIGXFSZ\",):"
+        ]
+      ]
+    },
+    {
+      "name": "啟動器不還原 SIGXFSZ",
+      "replace": [
+        [
+          "for name in (\"SIGPIPE\", \"SIGXFSZ\"):",
+          "for name in (\"SIGPIPE\",):"
+        ]
+      ]
+    },
+    {
+      "name": "送出 TERM 之後不等服務收尾就強制結束",
+      "replace": [
+        [
+          "  while [ \"$tries\" -gt 0 ] && serve_group_alive \"$pid\"; do",
+          "  while false; do"
+        ]
+      ]
+    },
+    {
+      "name": "只要有一個聆聽者是自己的就放行",
+      "replace": [
+        [
+          "  for pid in $listeners; do\n    if ! serve_is_descendant \"$pid\" \"$SERVE_PID\"; then\n      echo \"連接埠 ${port} 上聆聽的程式（PID ${pid}）不是剛啟動的服務（PID ${SERVE_PID}）或它的子孫：連接埠可能被別的程式占用\" >&2\n      return 1\n    fi\n  done\n",
+          "  for pid in $listeners; do\n    if serve_is_descendant \"$pid\" \"$SERVE_PID\"; then return 0; fi\n  done\n  echo \"連接埠 ${port} 上聆聽的程式（PID ${listeners}）不是剛啟動的服務（PID ${SERVE_PID}）或它的子孫：連接埠可能被別的程式占用\" >&2\n  return 1\n"
+        ]
+      ]
     }
   ]
 }

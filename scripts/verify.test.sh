@@ -17,12 +17,20 @@ fresh() {
   cp "$here/.claude/settings.json" .claude/
   cp "$here/.claude/hooks/mr-gate.sh" "$here/.claude/hooks/mr-gate.test.sh" .claude/hooks/
   cp "$here/.gitignore" .gitignore
+  # 這個專案一定有 src/ 與 pyproject.toml；缺了就是失敗（有專門的情境測）。
+  mkdir -p src/stockwatch; : > src/stockwatch/__init__.py
+  printf '[project]\nname = "x"\n' > pyproject.toml
 }
 
-# 一個假的 git：只有在搜尋（grep 子指令）的參數裡含有 FAKE_GIT_FAIL 指定的文字時回報錯誤，
-# 其餘原樣交給真的 git。用來讓「某一項搜尋本身出錯」，而且一次只弄壞一項。
+# 假的工具，放在 PATH 最前面，其餘原樣交給真的：
+# - git：只有在搜尋（grep 子指令）的參數裡含有 FAKE_GIT_FAIL 指定的文字時回報錯誤。
+# - grep：參數裡含有 FAKE_GREP_FAIL 指定的文字時回報錯誤（結束碼 2）。
+# - uv：成功，除非參數裡含有 FAKE_UV_FAIL 指定的文字。暫存的版本庫裡沒有真的 ruff 與 pytest 可跑，
+#   而真的 uv 會去連網安裝，所以換成替身；專案自己的 ruff 與 pytest 由真正的 verify.sh 執行驗證。
+# 用來讓「某一項檢查本身出錯」，而且一次只弄壞一項。
 mkdir -p "$tmp/bin"
 real_git=$(command -v git)
+real_grep=$(command -v grep)
 cat > "$tmp/bin/git" <<EOF
 #!/bin/sh
 if [ -n "\${FAKE_GIT_FAIL:-}" ]; then
@@ -34,12 +42,34 @@ if [ -n "\${FAKE_GIT_FAIL:-}" ]; then
 fi
 exec "$real_git" "\$@"
 EOF
-chmod +x "$tmp/bin/git"
-verify_path=$PATH
-fake_fail=""
+cat > "$tmp/bin/grep" <<EOF
+#!/bin/sh
+if [ -n "\${FAKE_GREP_FAIL:-}" ]; then
+  for a in "\$@"; do
+    case "\$a" in *"\$FAKE_GREP_FAIL"*) echo "模擬的 grep 錯誤" >&2; exit 2 ;; esac
+  done
+fi
+exec "$real_grep" "\$@"
+EOF
+cat > "$tmp/bin/uv" <<'EOF'
+#!/bin/sh
+if [ -n "${FAKE_UV_FAIL:-}" ]; then
+  case " $* " in *"$FAKE_UV_FAIL"*) echo "模擬的 uv 失敗" >&2; exit 1 ;; esac
+fi
+case " $* " in *" pytest "*) echo "3 passed in 0.01s" ;; esac
+exit 0
+EOF
+chmod +x "$tmp/bin/git" "$tmp/bin/grep" "$tmp/bin/uv"
+default_path="$tmp/bin:$PATH"
+verify_path=$default_path
+fake_fail=""; fake_grep_fail=""; fake_uv_fail=""
 
 skip_gate=1   # 預設略過關卡自我測試（它很慢，而且測試的是別的東西）；測「關卡自我測試」本身的情境才改成 0
-run_verify() { PATH=$verify_path FAKE_GIT_FAIL=$fake_fail VERIFY_SKIP_GATE_TEST=$skip_gate bash scripts/verify.sh 2>&1; }
+fake_tmpdir=""   # 不是空字串時，用它當 TMPDIR（例如指到不存在的位置，讓 mktemp 失敗）
+run_verify() {
+  env PATH="$verify_path" FAKE_GIT_FAIL="$fake_fail" FAKE_GREP_FAIL="$fake_grep_fail" FAKE_UV_FAIL="$fake_uv_fail" \
+    VERIFY_SKIP_GATE_TEST="$skip_gate" ${fake_tmpdir:+TMPDIR="$fake_tmpdir"} bash scripts/verify.sh 2>&1
+}
 
 # 預期失敗的情境一律要指定「理由」：基線檢查印出的失敗項目必須包含這段文字。
 # 只看結束碼不夠：別的檢查碰巧也失敗時，原本要測的那一項壞了也看不出來。
@@ -128,7 +158,43 @@ fake_fail="mr.conf"
 expect fail "Shell 寫法的搜尋本身出錯時，檢查要算失敗" "Shell 腳本檢查本身執行失敗"
 fake_fail=".example"
 expect fail "金鑰的搜尋本身出錯時，檢查要算失敗" "金鑰掃描本身執行失敗"
-fake_fail=""; verify_path=$PATH
+fake_fail=""; verify_path=$default_path
+
+# 路徑含中文或引號：git 預設會把這種路徑加上引號與跳脫字元輸出，比對不到，被 git add -f 的檔案就漏過去。
+fresh; mkdir -p data; echo x > "data/資料.db"; git add -f "data/資料.db"
+expect fail "中文路徑的資料庫被加入版本庫" "底下的檔案會進版本庫"
+fresh; echo "X=1" > ".env.中文"; git add -f ".env.中文"
+expect fail "中文檔名的 .env 檔被加入版本庫" ".env 檔會進版本庫"
+fresh; mkdir -p logs; echo x > 'logs/a"b.log'; git add -f 'logs/a"b.log'
+expect fail "路徑裡有引號的執行紀錄被加入版本庫" "底下的檔案會進版本庫"
+fresh; mkdir -p "reports/日報"; echo x > "reports/日報/今天.md"
+expect pass "中文路徑的報告存在但被 .gitignore 擋住，應該通過"
+
+# 前提不成立時要失敗，不能安靜地略過。這個專案一定有 git 版本庫、src/、pyproject.toml。
+fresh; rm -rf .git
+expect fail "不在 git 版本庫裡（Shell 腳本檢查）" "Shell 腳本檢查：這裡不是 git 版本庫"
+expect fail "不在 git 版本庫裡（機密檢查）" "機密檢查：這裡不是 git 版本庫"
+fresh; rm -rf src
+expect fail "沒有 src/" "找不到 src/ 目錄"
+fresh; rm -f pyproject.toml
+expect fail "沒有 pyproject.toml" "找不到 pyproject.toml"
+
+# 暫存資料夾建不出來時，列不出檔案，不能當成沒有違規。
+fresh; fake_tmpdir="$tmp/不存在的暫存位置"
+expect fail "建不出暫存資料夾" "無法建立暫存資料夾"
+fake_tmpdir=""
+
+# 檢查本身出錯時不能當成沒有違規（grep、uv）。
+fresh; fake_grep_fail="submit_order"
+expect fail "下單程式碼的搜尋本身出錯" "下單程式碼檢查本身執行失敗"
+fake_grep_fail="finnhub"
+expect fail "廠商名稱的搜尋本身出錯" "廠商名稱檢查本身執行失敗"
+fake_grep_fail=""
+fake_uv_fail="ruff check"; expect fail "ruff 靜態檢查沒有通過" "ruff 靜態檢查"
+fake_uv_fail="ruff format"; expect fail "程式碼格式沒有通過" "程式碼格式"
+fake_uv_fail="pytest"; expect fail "pytest 沒有通過" "測試沒有全部通過"
+fake_uv_fail=""
+expect pass "沒有要求出錯時，替身的 uv 讓 ruff 與 pytest 都通過"
 
 # 關卡自我測試本身：不略過時，缺檔、失敗都要算失敗；只有明確要求略過才略過，而且要印出「略過」。
 skip_gate=0

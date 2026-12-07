@@ -63,6 +63,23 @@ expect fail "資料夾不存在" "找不到 e2e 案例資料夾" "不存在的�
 fresh; echo "exit 0" > "$tmp/一個檔案.sh"; run_e2e "$tmp/一個檔案.sh"
 expect fail "給的是檔案不是資料夾" "找不到 e2e 案例資料夾"
 
+# 參數：多餘的、空字串都要拒絕，不能安靜地忽略或退回預設資料夾。
+fresh; add ok.sh 'exit 0'
+run_e2e "$cases" "$cases"
+expect fail "多給了一個參數" "用法：scripts/e2e.sh" "只能給一個"
+expect_absent "多給參數時不會去跑案例" "通過  ok.sh"
+run_e2e "$cases" ""
+expect fail "第二個參數是空字串" "用法：scripts/e2e.sh"
+run_e2e ""
+expect fail "案例資料夾的參數是空字串" "用法：scripts/e2e.sh" "空字串"
+expect_absent "空字串不會退回預設資料夾" "通過"
+
+# 案例資料夾是符號連結：要找得到裡面的案例。
+fresh; add linked.sh 'exit 0'; ln -s "$cases" "$tmp/link-to-cases"
+run_e2e "$tmp/link-to-cases"
+expect pass "案例資料夾是符號連結" "通過  linked.sh"
+rm -f "$tmp/link-to-cases"
+
 # ---------------------------------------------------------------- 通過與失敗
 fresh
 add a-pass.sh 'echo "甲的輸出標記"'

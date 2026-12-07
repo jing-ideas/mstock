@@ -9,7 +9,7 @@ section() { printf '\n[%s]\n' "$1"; }
 ok()      { printf '  通過  %s\n' "$1"; }
 bad()     { printf '  失敗  %s\n' "$1"; fail=1; }
 skip()    { printf '  略過  %s（%s）\n' "$1" "$2"; }
-show()    { sed 's/^/          /' | head -n 20; }
+show()    { LC_ALL=C sed 's/^/          /' | head -n 20; }   # 路徑裡可能有不是合法 UTF-8 的位元組，用 C 才不會出錯
 
 # ------------------------------------------------------------ 審查機制本身
 section "審查機制"
@@ -49,7 +49,8 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   elif [ "$rc" -eq 0 ]; then bad "變數名後面直接接了中文字，請改用 \${名稱} 的寫法"; printf '%s\n' "$hits" | cut -c1-120 | show
   else bad "Shell 腳本檢查本身執行失敗"; printf '%s\n' "$hits" | show; fi
 else
-  skip "Shell 腳本檢查" "這裡不是 git 版本庫"
+  # 預設擋下：前提不成立（不在版本庫裡、找不到 git）時不能安靜地略過，不然這個檢查就等於沒有。
+  bad "Shell 腳本檢查：這裡不是 git 版本庫（或找不到 git），無法執行這項檢查"
 fi
 
 # ------------------------------------------------------------ 機密與私人資料
@@ -57,16 +58,25 @@ section "機密與私人資料"
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   # 列不出檔案時，下面的檢查會因為清單是空的而全部「通過」，所以要先確認這一步成功。
-  if ! files=$(git ls-files --cached --others --exclude-standard 2>&1); then
-    bad "無法列出版本庫的檔案"; printf '%s\n' "$files" | show; files=""
+  # 路徑一律用 -z（以 NUL 分隔）列出，並關掉 core.quotePath：不然含中文或引號的路徑，git 會加上引號與
+  # 跳脫字元輸出（例如 "data/\350\263\207.db"），下面的比對就認不得它，被 git add -f 的資料庫就漏過去了。
+  # 錯誤訊息另外存，不混進清單。
+  files=""
+  if ! lsdir=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX") || [ ! -d "$lsdir" ]; then
+    bad "無法建立暫存資料夾，列不出版本庫的檔案"
+  elif ! git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >"$lsdir/files" 2>"$lsdir/err"; then
+    bad "無法列出版本庫的檔案"; show < "$lsdir/err"
+  else
+    files=$(LC_ALL=C tr '\0' '\n' < "$lsdir/files")
   fi
+  [ -z "${lsdir:-}" ] || rm -rf "$lsdir"
 
-  hits=$(printf '%s\n' "$files" | grep -E '(^|/)\.env($|\.)' | grep -Ev '\.env\.example$')
+  hits=$(printf '%s\n' "$files" | LC_ALL=C grep -E '(^|/)\.env($|\.)' | LC_ALL=C grep -Ev '\.env\.example$')
   if [ -z "$hits" ]; then ok "沒有 .env 檔會進版本庫"
   else bad ".env 檔會進版本庫"; printf '%s\n' "$hits" | show; fi
 
   # 任何一層的 data/、logs/、reports/ 都算，不只根目錄。
-  hits=$(printf '%s\n' "$files" | grep -E '(^|/)(data|logs|reports)/')
+  hits=$(printf '%s\n' "$files" | LC_ALL=C grep -E '(^|/)(data|logs|reports)/')
   if [ -z "$hits" ]; then ok "資料庫、執行紀錄、報告不會進版本庫"
   else bad "data/、logs/ 或 reports/ 底下的檔案會進版本庫"; printf '%s\n' "$hits" | show; fi
 
@@ -79,22 +89,28 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   elif [ "$rc" -eq 0 ]; then bad "疑似有金鑰寫在檔案裡（只列出位置，不顯示內容）"; printf '%s\n' "$hits" | cut -d: -f1,2 | show
   else bad "金鑰掃描本身執行失敗"; printf '%s\n' "$hits" | show; fi
 else
-  skip "機密檢查" "這裡不是 git 版本庫"
+  bad "機密檢查：這裡不是 git 版本庫（或找不到 git），無法確認有沒有金鑰、.env 或資料庫進版本庫"
 fi
 
 # ------------------------------------------------------------ 範圍邊界
 section "範圍邊界"
 
+# grep 的結束碼：0 是找到了，1 是沒找到，其他是搜尋本身出錯（例如目錄讀不了）。出錯不能當成沒找到。
 if [ -d src ]; then
-  hits=$(grep -rnEI 'paper-api\.alpaca|//api\.alpaca\.markets|broker-api\.alpaca|TradingClient|alpaca\.trading|submit_order|place_order|cancel_order' src 2>/dev/null)
-  if [ -z "$hits" ]; then ok "沒有下單相關程式碼，也沒有連到交易主機"
-  else bad "出現下單相關程式碼或交易主機"; printf '%s\n' "$hits" | show; fi
+  hits=$(grep -rnEI 'paper-api\.alpaca|//api\.alpaca\.markets|broker-api\.alpaca|TradingClient|alpaca\.trading|submit_order|place_order|cancel_order' src 2>&1); rc=$?
+  if [ "$rc" -eq 1 ]; then ok "沒有下單相關程式碼，也沒有連到交易主機"
+  elif [ "$rc" -eq 0 ]; then bad "出現下單相關程式碼或交易主機"; printf '%s\n' "$hits" | show
+  else bad "下單程式碼檢查本身執行失敗"; printf '%s\n' "$hits" | show; fi
 
-  hits=$(grep -rlEiI 'alpaca|finnhub|edgar|sec\.gov|stlouisfed|benzinga|polygon\.io|massive\.com' src 2>/dev/null | grep -v '/providers/')
-  if [ -z "$hits" ]; then ok "廠商名稱只出現在 providers/ 裡"
-  else bad "廠商名稱出現在 providers/ 以外"; printf '%s\n' "$hits" | show; fi
+  hits=$(grep -rlEiI 'alpaca|finnhub|edgar|sec\.gov|stlouisfed|benzinga|polygon\.io|massive\.com' src 2>&1); rc=$?
+  if [ "$rc" -eq 1 ]; then ok "廠商名稱只出現在 providers/ 裡"
+  elif [ "$rc" -eq 0 ]; then
+    hits=$(printf '%s\n' "$hits" | grep -v '/providers/')
+    if [ -z "$hits" ]; then ok "廠商名稱只出現在 providers/ 裡"
+    else bad "廠商名稱出現在 providers/ 以外"; printf '%s\n' "$hits" | show; fi
+  else bad "廠商名稱檢查本身執行失敗"; printf '%s\n' "$hits" | show; fi
 else
-  skip "下單程式碼與廠商名稱檢查" "還沒有 src/ 目錄"
+  bad "找不到 src/ 目錄，無法檢查下單程式碼與廠商名稱（這個專案一定有 src/）"
 fi
 
 # ------------------------------------------------------------ 程式檢查
@@ -112,7 +128,7 @@ if [ -f pyproject.toml ]; then
     bad "找不到 uv，無法執行靜態檢查與測試"
   fi
 else
-  skip "靜態檢查與測試" "還沒有 pyproject.toml"
+  bad "找不到 pyproject.toml，無法執行 ruff 與 pytest（這個專案一定有）"
 fi
 
 printf '\n'

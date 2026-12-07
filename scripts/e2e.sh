@@ -13,13 +13,28 @@
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
-dir=${1:-"$root/tests/e2e"}
+
+# 參數只認得「沒有」或「一個非空的案例資料夾」。多餘的參數、空字串都不能安靜地忽略或退回預設：
+# 那樣會讓人以為檢查的是自己指定的資料夾，其實跑的是別的（或什麼都沒檢查）。
+if [ "$#" -gt 1 ]; then
+  echo "用法：scripts/e2e.sh [案例資料夾]（收到 $# 個參數，只能給一個）" >&2
+  exit 2
+elif [ "$#" -eq 1 ]; then
+  if [ -z "$1" ]; then
+    echo "用法：scripts/e2e.sh [案例資料夾]（案例資料夾的參數是空字串；要用預設的 tests/e2e 就不要給參數）" >&2
+    exit 2
+  fi
+  dir=$1
+else
+  dir="$root/tests/e2e"
+fi
 
 if [ ! -d "$dir" ]; then
   echo "找不到 e2e 案例資料夾：${dir}" >&2
   exit 1
 fi
-dir=$(cd "$dir" && pwd) || exit 1
+# 取實體路徑：資料夾是符號連結時，find 不會進去找，會誤報「沒有任何案例」。
+dir=$(cd "$dir" && pwd -P) || exit 1
 
 # 排序固定用 C 的排序規則，結果不隨使用者的語系改變。只改這一個指令的環境，不影響案例。
 cases=()

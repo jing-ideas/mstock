@@ -28,8 +28,8 @@
       "name": "列不出檔案時當成沒事",
       "replace": [
         [
-          "bad \"無法列出版本庫的檔案\"; printf",
-          ": \"無法列出版本庫的檔案\"; printf"
+          "bad \"無法列出版本庫的檔案\"; show <",
+          ": \"無法列出版本庫的檔案\"; show <"
         ]
       ]
     },
@@ -120,6 +120,96 @@
         [
           "  skip \"關卡自我測試\" \"已要求略過\"",
           "  :"
+        ]
+      ]
+    },
+    {
+      "name": "列版本庫的檔案不用 -z，也不關 core.quotePath",
+      "replace": [
+        [
+          "git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >\"$lsdir/files\"",
+          "git ls-files --cached --others --exclude-standard >\"$lsdir/files\""
+        ]
+      ]
+    },
+    {
+      "name": "列版本庫的檔案只關 core.quotePath、不用 -z",
+      "replace": [
+        [
+          "git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >\"$lsdir/files\"",
+          "git -c core.quotePath=false ls-files --cached --others --exclude-standard >\"$lsdir/files\""
+        ]
+      ]
+    },
+    {
+      "name": "建不出暫存資料夾時當成沒事",
+      "replace": [
+        [
+          "    bad \"無法建立暫存資料夾，列不出版本庫的檔案\"",
+          "    : \"無法建立暫存資料夾，列不出版本庫的檔案\""
+        ]
+      ]
+    },
+    {
+      "name": "不在 git 版本庫裡時略過 Shell 腳本檢查",
+      "replace": [
+        [
+          "  bad \"Shell 腳本檢查：這裡不是 git 版本庫（或找不到 git），無法執行這項檢查\"",
+          "  skip \"Shell 腳本檢查\" \"這裡不是 git 版本庫\""
+        ]
+      ]
+    },
+    {
+      "name": "不在 git 版本庫裡時略過機密檢查",
+      "replace": [
+        [
+          "  bad \"機密檢查：這裡不是 git 版本庫（或找不到 git），無法確認有沒有金鑰、.env 或資料庫進版本庫\"",
+          "  skip \"機密檢查\" \"這裡不是 git 版本庫\""
+        ]
+      ]
+    },
+    {
+      "name": "沒有 src/ 時略過下單程式碼與廠商名稱檢查",
+      "replace": [
+        [
+          "  bad \"找不到 src/ 目錄，無法檢查下單程式碼與廠商名稱（這個專案一定有 src/）\"",
+          "  skip \"下單程式碼與廠商名稱檢查\" \"還沒有 src/ 目錄\""
+        ]
+      ]
+    },
+    {
+      "name": "沒有 pyproject.toml 時略過 ruff 與 pytest",
+      "replace": [
+        [
+          "  bad \"找不到 pyproject.toml，無法執行 ruff 與 pytest（這個專案一定有）\"",
+          "  skip \"靜態檢查與測試\" \"還沒有 pyproject.toml\""
+        ]
+      ]
+    },
+    {
+      "name": "下單程式碼的搜尋出錯時當成通過",
+      "replace": [
+        [
+          "  else bad \"下單程式碼檢查本身執行失敗\"",
+          "  else ok \"下單程式碼檢查本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "廠商名稱的搜尋出錯時當成通過",
+      "replace": [
+        [
+          "  else bad \"廠商名稱檢查本身執行失敗\"",
+          "  else ok \"廠商名稱檢查本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "pytest 沒有通過時當成通過",
+      "replace": [
+        [
+          "    else bad \"測試沒有全部通過\"; printf",
+          "    else ok \"測試沒有全部通過\"; printf"
         ]
       ]
     }

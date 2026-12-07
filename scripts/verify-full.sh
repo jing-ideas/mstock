@@ -48,7 +48,8 @@ fail=0
 steps=0
 
 # 在清空的環境裡執行指令。（空陣列在 bash 3.2 加 set -u 會出錯，所以用 ${陣列[@]+…} 的寫法。）
-clean_env() { env -i ${env_args[@]+"${env_args[@]}"} "$@"; }
+# 用 command env：呼叫者匯出的同名殼層函式（export -f env）蓋不掉它。
+clean_env() { command env -i ${env_args[@]+"${env_args[@]}"} "$@"; }
 
 # 執行一步：run_step <名稱> <失敗時顯示輸出的最後幾行（0 是全部）> <指令…>
 # 成功印一行（名稱加指令輸出的最後一行），失敗印出輸出的最後幾行；含「略過」的行不論成敗都印出來。
@@ -71,26 +72,40 @@ run_step() {
 run_step "基線檢查 scripts/verify.sh" 0 bash scripts/verify.sh
 
 # 版本庫裡的每一個 *.test.sh，都要在清單裡（或是由 verify.sh 執行的）。包含還沒加進 git 的新檔案。
+# 路徑用 -z（NUL 分隔）列出並關掉 core.quotePath：不然含中文或引號的路徑，git 會加上引號與跳脫字元輸出
+# （例如 "tools/\346\226\260.test.sh"），跟清單比對不到。比對用完整路徑，不是只看檔名。
+# 找不到的一律算沒列到；只有 git 自己說「已刪除、只是還留在索引裡」的才跳過。錯誤訊息另外存，不混進清單。
 steps=$((steps + 1))
-if ! found=$(clean_env git ls-files --cached --others --exclude-standard -- '*.test.sh' 2>&1); then
+lsdir=$(mktemp -d "${TMPDIR:-/tmp}/verify-full.XXXXXX")
+if [ -z "$lsdir" ] || [ ! -d "$lsdir" ]; then
   fail=$((fail + 1))
-  printf '  失敗  自我測試清單：無法列出版本庫的檔案，不能確認有沒有測試沒列進清單\n'
-  printf '%s\n' "$found" | head -n 5 | sed 's/^/          /'
+  printf '  失敗  自我測試清單：無法建立暫存資料夾，不能確認有沒有測試沒列進清單\n'
 else
-  unlisted=0
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    [ -e "$f" ] || continue   # 已經刪掉、只是還留在索引裡的不算
-    known=no
-    for t in ${SELF_TESTS[@]+"${SELF_TESTS[@]}"} ${RUN_BY_VERIFY[@]+"${RUN_BY_VERIFY[@]}"}; do
-      [ "$t" != "$f" ] || known=yes
-    done
-    if [ "$known" = no ]; then
+  trap 'rm -rf "$lsdir"' EXIT
+  trap 'exit 130' INT TERM
+  if ! clean_env git -c core.quotePath=false ls-files -z --cached --others --exclude-standard -- '*.test.sh' >"$lsdir/all" 2>"$lsdir/err" \
+     || ! clean_env git -c core.quotePath=false ls-files -z --deleted -- '*.test.sh' >"$lsdir/deleted" 2>>"$lsdir/err"; then
+    fail=$((fail + 1))
+    printf '  失敗  自我測試清單：無法列出版本庫的檔案，不能確認有沒有測試沒列進清單\n'
+    head -n 5 "$lsdir/err" | sed 's/^/          /'
+  else
+    unlisted=0
+    while IFS= read -r -d '' f; do
+      known=no
+      for t in ${SELF_TESTS[@]+"${SELF_TESTS[@]}"} ${RUN_BY_VERIFY[@]+"${RUN_BY_VERIFY[@]}"}; do
+        [ "$t" != "$f" ] || known=yes
+      done
+      [ "$known" = no ] || continue
+      gone=no
+      while IFS= read -r -d '' d; do
+        [ "$d" != "$f" ] || gone=yes
+      done < "$lsdir/deleted"
+      [ "$gone" = no ] || continue
       unlisted=$((unlisted + 1))
-      printf '  失敗  %s：版本庫裡有這個自我測試，但沒列進 scripts/verify-full.sh 的 SELF_TESTS，蓋章時不會跑它。請把它加進清單（或刪掉這個檔案）。\n' "$f"
-    fi
-  done <<< "$found"
-  if [ "$unlisted" -eq 0 ]; then printf '  通過  自我測試清單：版本庫裡的 *.test.sh 都列進清單了\n'; else fail=$((fail + 1)); fi
+      printf '  失敗  %s：版本庫裡有這個自我測試，但沒列進 scripts/verify-full.sh 的 SELF_TESTS，蓋章時不會跑它。請把它加進清單（或刪掉這個檔案）。\n' "${f//[[:cntrl:]]/?}"
+    done < "$lsdir/all"
+    if [ "$unlisted" -eq 0 ]; then printf '  通過  自我測試清單：版本庫裡的 *.test.sh 都列進清單了\n'; else fail=$((fail + 1)); fi
+  fi
 fi
 
 for t in "${SELF_TESTS[@]}"; do

@@ -66,6 +66,14 @@ run_full() {  # run_full [NAME=值…]：在別的資料夾執行，並在呼叫
   out=$(cd "$tmp/elsewhere" && env "$@" bash "$repo/scripts/verify-full.sh" 2>&1); code=$?
 }
 
+# 呼叫者匯出一個同名的殼層函式 env（bash 會把匯出的函式傳給子殼層），蓋掉 env 指令。
+# 函式照樣呼叫真的 env，但先在記錄檔寫一行：verify-full.sh 若用到它，記錄檔就不是空的。
+hijack_log="$tmp/hijack.log"
+run_full_hijacked() {
+  : > "$hijack_log"
+  out=$(cd "$tmp/elsewhere" && HIJACK_LOG="$hijack_log" bash -c 'env() { echo "被蓋掉的 env 被呼叫了" >> "$HIJACK_LOG"; command env "$@"; }; export -f env; exec bash "$0"' "$repo/scripts/verify-full.sh" 2>&1); code=$?
+}
+
 bad()  { failed=$((failed + 1)); printf '  不符  %s\n' "$1"; }
 good() { pass=$((pass + 1)); }
 has()  { printf '%s\n' "$out" | grep -qF -- "$1"; }
@@ -137,10 +145,55 @@ fresh; stub tools/gone.test.sh 0 "會被刪掉"; git add -A; rm tools/gone.test.
 run_full
 expect pass "已刪除、只是還留在索引裡的 *.test.sh 不算沒列到"
 
+# 路徑含中文或引號：git 預設會加上引號與跳脫字元輸出，要用 -z 與 core.quotePath=false 才認得。
+fresh; stub tools/新增.test.sh 0 "中文檔名"; git add -A
+run_full
+expect fail "沒列進清單、檔名含中文的 *.test.sh" "失敗  tools/新增.test.sh：版本庫裡有這個自我測試，但沒列進"
+
+fresh; stub 'tools/a"b.test.sh' 0 "引號檔名"; git add -A
+run_full
+expect fail "沒列進清單、檔名含引號的 *.test.sh" '失敗  tools/a"b.test.sh：版本庫裡有這個自我測試，但沒列進'
+
+# 比對用完整路徑：資料夾不同、檔名跟清單裡的某一項相同，不算已列進清單。
+fresh; stub tools/verify.test.sh 0 "同名但不同資料夾"; git add -A
+run_full
+expect fail "沒列進清單、檔名跟清單裡的相同但在別的資料夾" "失敗  tools/verify.test.sh：版本庫裡有這個自我測試，但沒列進"
+ran tools/verify.test.sh && bad "沒列進清單的測試不該被執行" || good
+
+# 已刪除的豁免只看 git 自己說的「已刪除」：中文與引號的路徑也要認得。
+fresh; stub tools/已刪.test.sh 0 "會被刪掉"; stub 'tools/c"d.test.sh' 0 "會被刪掉"; git add -A; rm tools/已刪.test.sh 'tools/c"d.test.sh'
+run_full
+expect pass "已刪除、只是還留在索引裡的 *.test.sh（中文與引號的路徑）不算沒列到"
+
 # 不在版本庫裡：列不出檔案，不能當成沒有測試漏掉。
 fresh; rm -rf .git
 run_full
 expect fail "不在版本庫裡，列不出 *.test.sh" "無法列出版本庫的檔案"
+
+# 列已刪除的檔案這一步出錯，也要算失敗（不能因為第一步成功就當成沒事）。
+fresh; mkdir -p "$tmp/fakebin"
+real_git=$(command -v git)
+cat > "$tmp/fakebin/git" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  case "\$a" in --deleted) echo "模擬的 git 錯誤" >&2; exit 1 ;; esac
+done
+exec "$real_git" "\$@"
+EOF
+chmod +x "$tmp/fakebin/git"
+run_full PATH="$tmp/fakebin:$PATH"
+expect fail "列已刪除的檔案時 git 出錯" "無法列出版本庫的檔案" "模擬的 git 錯誤"
+rm -rf "$tmp/fakebin"
+
+# 建不出暫存資料夾：不能確認清單，要算失敗。
+fresh
+run_full TMPDIR="$tmp/不存在的暫存位置"
+expect fail "建不出暫存資料夾" "無法建立暫存資料夾"
+
+# 呼叫者匯出了同名的 env 函式：verify-full.sh 用的是真的 env，不是被蓋掉的函式。
+fresh; run_full_hijacked
+expect pass "呼叫者匯出了 env 函式，其餘情況都正常"
+expect_equal "被蓋掉的 env 函式不該被呼叫" "" "$(cat "$hijack_log")"
 
 # ---------------------------------------------------------------- 環境變數
 # 呼叫者的環境裡有略過檢查的、改掉要測的版本的、指向別處的變數：一個都不能傳進任何一步。
@@ -190,12 +243,20 @@ cp "$here/scripts/verify.sh" scripts/verify.sh
 cp "$here/.claude/settings.json" .claude/
 cp "$here/.claude/hooks/mr-gate.sh" .claude/hooks/
 cp "$here/.gitignore" .gitignore
+# 真的 verify.sh 要求有 src/、pyproject.toml 與 uv；暫存版本庫裡沒有真的 ruff 與 pytest，uv 換成替身。
+mkdir -p src/stockwatch "$tmp/uvbin"; : > src/stockwatch/__init__.py
+printf '[project]\nname = "x"\n' > pyproject.toml
+printf '#!/bin/sh\ncase " $* " in *" pytest "*) echo "3 passed in 0.01s" ;; esac\nexit 0\n' > "$tmp/uvbin/uv"; chmod +x "$tmp/uvbin/uv"
 git add -A
-run_full VERIFY_SKIP_GATE_TEST=1
+run_full VERIFY_SKIP_GATE_TEST=1 PATH="$tmp/uvbin:$PATH"
 expect pass "真正的 verify.sh：呼叫者設了 VERIFY_SKIP_GATE_TEST=1" "通過  基線檢查 scripts/verify.sh"
 ran "$GATE_TEST" && good || bad "呼叫者設了 VERIFY_SKIP_GATE_TEST=1 時，關卡自我測試沒有執行"
 expect_absent "關卡自我測試沒有被略過" "略過  關卡自我測試"
-has "略過  靜態檢查與測試" && good || bad "verify.sh 的略過行（這個暫存版本庫沒有 pyproject.toml）要印出來"
+# 真的 verify.sh 現在沒有「前提不成立就略過」的做法：缺 pyproject.toml 是失敗，不是略過。
+rm pyproject.toml; git add -A
+run_full VERIFY_SKIP_GATE_TEST=1 PATH="$tmp/uvbin:$PATH"
+expect fail "真正的 verify.sh：缺 pyproject.toml 要失敗" "失敗  基線檢查 scripts/verify.sh" "找不到 pyproject.toml"
+expect_absent "缺 pyproject.toml 不是略過" "略過  靜態檢查與測試"
 
 # ---------------------------------------------------------------- 「略過」的行要印出來
 fresh; stub scripts/verify.sh 0 "略過  某項檢查（沒有這個工具）" "基線檢查：全部通過"

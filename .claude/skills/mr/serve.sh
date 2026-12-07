@@ -24,6 +24,9 @@
 #   的）都在裡面；先送 TERM，逾時（SERVE_STOP_SECONDS，預設 10 秒）再送 KILL。服務本身先結束、
 #   子孫被過繼出去變成孤兒的，也在同一個群組裡，一樣收得掉。
 #   所以啟動指令必須是外部程式（例如 env、uv、python3），不能是殼層函式。
+#   取捨：服務自成一個程序群組，所以呼叫者若被 SIGKILL（或電腦當機）殺掉，EXIT trap 不會執行，
+#   服務會留在背景，要手動收掉（找 lsof -nP -iTCP -sTCP:LISTEN，或 ps 裡的服務指令）。
+#   一般的結束（包括 Ctrl+C、TERM、腳本出錯）都會經過 trap，不受影響。
 
 SERVE_PID=""
 SERVE_URL=""
@@ -35,11 +38,16 @@ serve_free_port() {
 
 # 讓指令在自己的新程序群組裡執行（群組編號就是它的 PID，exec 之後 PID 不變）。
 # 已經是群組的第一個程序（例如互動式殼層開了工作控制）時，setsid 會失敗，改用 setpgid；兩個都不行就失敗。
-SERVE_LAUNCHER='import os, sys
+# Python 啟動時會把 SIGPIPE、SIGXFSZ 設成忽略，exec 之後服務會繼承到，行為跟直接執行不同
+# （例如 `yes | head -n1` 的 yes 會因為寫入失敗以 1 結束，而不是被 SIGPIPE 終止、結束碼 141），
+# 所以 exec 之前先還原成預設。
+SERVE_LAUNCHER='import os, signal, sys
 try:
     os.setsid()
 except OSError:
     os.setpgid(0, 0)
+for name in ("SIGPIPE", "SIGXFSZ"):
+    signal.signal(getattr(signal, name), signal.SIG_DFL)
 os.execvp(sys.argv[1], sys.argv[1:])'
 
 SERVE_STOP_SECONDS=${SERVE_STOP_SECONDS:-10}

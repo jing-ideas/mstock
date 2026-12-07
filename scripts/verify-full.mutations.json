@@ -82,8 +82,8 @@
       "name": "不比對有沒有 *.test.sh 沒列進清單",
       "replace": [
         [
-          "    if [ \"$known\" = no ]; then",
-          "    if false; then"
+          "      [ \"$known\" = no ] || continue",
+          "      continue"
         ]
       ]
     },
@@ -91,8 +91,8 @@
       "name": "有 *.test.sh 沒列進清單時只印訊息不算失敗",
       "replace": [
         [
-          "; else fail=$((fail + 1)); fi\nfi",
-          "; else :; fi\nfi"
+          "; else fail=$((fail + 1)); fi\n  fi\nfi",
+          "; else :; fi\n  fi\nfi"
         ]
       ]
     },
@@ -100,8 +100,8 @@
       "name": "列不出版本庫的檔案時只印訊息不算失敗",
       "replace": [
         [
-          "  fail=$((fail + 1))\n  printf '  失敗  自我測試清單：無法列出",
-          "  printf '  失敗  自我測試清單：無法列出"
+          "    fail=$((fail + 1))\n    printf '  失敗  自我測試清單：無法列出",
+          "    printf '  失敗  自我測試清單：無法列出"
         ]
       ]
     },
@@ -109,8 +109,8 @@
       "name": "不看還沒加進 git 的 *.test.sh",
       "replace": [
         [
-          "git ls-files --cached --others --exclude-standard",
-          "git ls-files --cached"
+          "ls-files -z --cached --others --exclude-standard -- '*.test.sh'",
+          "ls-files -z --cached -- '*.test.sh'"
         ]
       ]
     },
@@ -127,7 +127,7 @@
       "name": "已刪除、只留在索引裡的檔案也算沒列到",
       "replace": [
         [
-          "    [ -e \"$f\" ] || continue   # 已經刪掉、只是還留在索引裡的不算\n",
+          "      [ \"$gone\" = no ] || continue\n",
           ""
         ]
       ]
@@ -136,8 +136,8 @@
       "name": "不清空環境變數",
       "replace": [
         [
-          "clean_env() { env -i ",
-          "clean_env() { env "
+          "clean_env() { command env -i ",
+          "clean_env() { command env "
         ]
       ]
     },
@@ -172,8 +172,8 @@
       "name": "查版本庫的 git 不在清空的環境裡執行",
       "replace": [
         [
-          "found=$(clean_env git ls-files",
-          "found=$(git ls-files"
+          "if ! clean_env git -c core.quotePath=false ls-files -z --cached",
+          "if ! git -c core.quotePath=false ls-files -z --cached"
         ]
       ]
     },
@@ -219,6 +219,94 @@
         [
           "  .claude/skills/mr/serve.test.sh\n",
           ""
+        ]
+      ]
+    },
+    {
+      "name": "列版本庫的檔案不用 -z",
+      "replace": [
+        [
+          "ls-files -z --cached --others",
+          "ls-files --cached --others"
+        ]
+      ]
+    },
+    {
+      "name": "列已刪除的檔案不用 -z",
+      "replace": [
+        [
+          "ls-files -z --deleted",
+          "ls-files --deleted"
+        ]
+      ]
+    },
+    {
+      "name": "回到按行讀取、不用 -z 也不關 core.quotePath 的舊寫法",
+      "replace": [
+        [
+          "git -c core.quotePath=false ls-files -z --cached --others --exclude-standard",
+          "git ls-files --cached --others --exclude-standard"
+        ],
+        [
+          "git -c core.quotePath=false ls-files -z --deleted",
+          "git ls-files --deleted"
+        ],
+        [
+          "    while IFS= read -r -d '' f; do\n      known=no",
+          "    while IFS= read -r f; do\n      known=no"
+        ],
+        [
+          "      while IFS= read -r -d '' d; do",
+          "      while IFS= read -r d; do"
+        ]
+      ]
+    },
+    {
+      "name": "清單比對只看檔名、不看完整路徑",
+      "replace": [
+        [
+          "[ \"$t\" != \"$f\" ] || known=yes",
+          "[ \"$(basename \"$t\")\" != \"$(basename \"$f\")\" ] || known=yes"
+        ]
+      ]
+    },
+    {
+      "name": "列已刪除的檔案出錯時當成沒事",
+      "replace": [
+        [
+          "|| ! clean_env git -c core.quotePath=false ls-files -z --deleted",
+          "|| ! { clean_env git -c core.quotePath=false ls-files -z --deleted"
+        ],
+        [
+          ">\"$lsdir/deleted\" 2>>\"$lsdir/err\"; then",
+          ">\"$lsdir/deleted\" 2>>\"$lsdir/err\"; true; }; then"
+        ]
+      ]
+    },
+    {
+      "name": "查已刪除檔案的 git 不在清空的環境裡執行",
+      "replace": [
+        [
+          "|| ! clean_env git -c core.quotePath=false ls-files -z --deleted",
+          "|| ! git -c core.quotePath=false ls-files -z --deleted"
+        ]
+      ]
+    },
+    {
+      "name": "建不出暫存資料夾時只印訊息不算失敗",
+      "replace": [
+        [
+          "  fail=$((fail + 1))\n  printf '  失敗  自我測試清單：無法建立",
+          "  printf '  失敗  自我測試清單：無法建立"
+        ]
+      ]
+    },
+    {
+      "name": "env 沒有用 command：呼叫者匯出的同名函式蓋得掉它",
+      "replace": [
+        [
+          "clean_env() { command env -i",
+          "clean_env() { env -i"
         ]
       ]
     }
