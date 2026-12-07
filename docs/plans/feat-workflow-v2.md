@@ -172,6 +172,13 @@ AGY_MODEL="gemini-4-neon-xhigh"
 
 驗證：`bash scripts/e2e.test.sh` 全過；`scripts/e2e.sh` 通過；在暫存副本裡把首頁的「觀察名單」改掉，`scripts/e2e.sh` 要失敗；在暫存的複本裡用 `wtp` 建兩個 worktree，各有 `.venv`、都沒有 `.env`，兩個看板同時啟動在不同連接埠（寫進驗收腳本）。
 
+**第 1 輪審查後的修正**（Opus、驗證審查員；安全審查沒有發現；Gemini 這一輪因為 agy 輸出了腳本不認得的步驟種類而失敗，批次 1 的修正提交後重跑）：
+
+- 完整檢查不能被安靜削弱：`verify.sh` 在關卡自我測試缺檔時失敗；`verify-full.sh` 每一步在清空的環境（明列的允許清單）裡執行，呼叫者設的略過變數傳不進去，輸出裡的「略過」一律印出；版本庫裡沒列進清單的 `*.test.sh` 算失敗。新增 `verify-full.test.sh` 與反向檢查清單。
+- `serve.sh`：服務在自己的程序群組裡啟動，停止時收掉整個群組；就緒後用 `lsof` 確認在連接埠聆聽的是自己的程序樹，避免多個工作區搶到同一個連接埠時打到別人的看板。新增 `serve.test.sh` 與反向檢查清單。
+- 看板的連接埠（產品程式，範圍只限 `cli.py` 的一處）：審查員實測兩個工作區用平常的指令同時開看板時，第二個因為 8501 被占用而結束。原因是我們一律把連接埠傳給 Streamlit，它就不會自動往後找。改成沒指定 `--port` 時不傳。這是主對話自行決定的細節，記在 MR 說明。
+- 不做：e2e 案例沒有整體時限，記為已知限制。
+
 ### 批次 4：`mr` 技能
 
 修改 `.claude/skills/mr/SKILL.md`、`.claude/skills/mr/mr-template.md`；新增 `.claude/skills/mr/plan-template.md`。

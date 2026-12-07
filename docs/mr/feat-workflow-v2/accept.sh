@@ -10,10 +10,14 @@ out=${1:?用法：accept.sh <輸出目錄>}
 mkdir -p "$out"
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d "${TMPDIR:-/tmp}/accept.XXXXXX")
-dash_pids=""   # 第五段同時開的兩個看板；不論哪一步失敗，都要關掉
-cleanup() {
+dash_pids=""   # 用 wtp 那一段同時開的兩個看板（各自的程序群組）；不論哪一步失敗，都要關掉
+stop_dashboards() {
   local p
-  for p in $dash_pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+  for p in $dash_pids; do SERVE_PID=$p; serve_stop; done
+  dash_pids=""
+}
+cleanup() {
+  [ -z "$dash_pids" ] || stop_dashboards
   if [ -n "${wtp_repo:-}" ] && [ -d "$wtp_repo" ]; then
     git -C "$wtp_repo" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r w; do
       [ "$w" = "$(cd "$wtp_repo" && pwd -P)" ] || git -C "$wtp_repo" worktree remove --force "$w" 2>/dev/null || true
@@ -334,13 +338,15 @@ git -C "$wtp_repo" checkout -q --detach
 git -C "$wtp_repo" branch -q -f main HEAD
 git -C "$wtp_repo" checkout -q main
 printf 'API_KEY=fake-not-real\n' > "$wtp_repo/.env"
+mkdir -p "$wtp_repo/data"
+printf 'symbol,shares\nFAKE,1\n' > "$wtp_repo/data/holdings.csv"
 wt_base="$work/wtp-demo/mstock-worktrees"
 wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
 
 . "$root/.claude/skills/mr/serve.sh"
 {
   echo "## 用 wtp 建工作區"
-  echo "在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）。"
+  echo "在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）與假的 data/holdings.csv（假的持倉）。"
   echo
   for b in feat/one feat/two; do
     echo "\$ wtp add -b ${b} main"
@@ -350,37 +356,56 @@ wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
     [ -d "$wt" ] || { echo "意外：工作區不在預期的位置 ${wt}" >&2; exit 1; }
     [ -x "$wt/.venv/bin/python" ] || { echo "意外：${b} 沒有自己的 .venv" >&2; exit 1; }
     [ ! -e "$wt/.env" ] || { echo "意外：${b} 帶著 .env" >&2; exit 1; }
+    [ ! -e "$wt/data" ] || { echo "意外：${b} 帶著 data/" >&2; exit 1; }
     must_be "${b} 的分支" "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" "$b"
+    # 版本庫以外的檔案只能有 wtp 建的 .venv，其他（金鑰、持倉、資料）一個都不能有。
+    must_be "${b} 裡版本庫以外的檔案" "$(git -C "$wt" status --porcelain --ignored)" "!! .venv/"
     echo "  位置：$(printf '%s' "$wt" | wtidy)"
-    echo "  分支：${b}；有自己的 .venv；沒有 .env"
+    echo "  分支：${b}；版本庫以外的檔案只有自己的 .venv/，沒有 .env、沒有 data/"
   done
   echo
-  echo "兩個工作區同時用示範資料開看板，各自一個連接埠："
-  ports=""
+  echo "兩個工作區同時開看板，用的是平常的指令（沒有指定連接埠）："
+  echo "\$ cd <工作區> && uv run stockwatch dashboard --demo --no-browser"
+  prev=0
   for b in feat/one feat/two; do
     wt="$wt_base/$b"
-    port=$(serve_free_port)
-    serve_start "http://127.0.0.1:${port}/_stcore/health" "$work/dash-${b#feat/}.log" \
-      uv run --quiet --project "$wt" stockwatch dashboard --demo --port "$port" --no-browser
+    log="$work/dash-${b#feat/}.log"
+    # 先在前景載入一次看板的程式，第一次匯入比較慢，不算在啟動時間裡。
+    (cd "$wt" && UV_OFFLINE=1 uv run --quiet python -c "import stockwatch.dashboard.pages")
+    # 和 serve.sh 一樣讓看板自成一個程序群組，關的時候連 Streamlit 一起收掉。
+    (cd "$wt" && UV_OFFLINE=1 exec python3 -c "$SERVE_LAUNCHER" uv run --quiet stockwatch dashboard --demo --no-browser) >"$log" 2>&1 &
+    SERVE_PID=$!
     dash_pids="$dash_pids $SERVE_PID"
-    ports="$ports $port"
-  done
-  set -- $ports
-  [ "$1" != "$2" ] || { echo "意外：兩個看板用同一個連接埠" >&2; exit 1; }
-  i=0
-  for b in feat/one feat/two; do
-    i=$((i + 1))
-    eval "port=\${$i}"
+    # 連接埠由 Streamlit 自己決定，從它印出的網址讀出來。
+    port=""
+    for _ in $(seq 1 600); do
+      port=$(sed -nE 's|.*URL: http://127\.0\.0\.1:([0-9]+).*|\1|p' "$log" | head -n 1)
+      [ -n "$port" ] && curl -sf -o /dev/null --noproxy '*' "http://127.0.0.1:${port}/_stcore/health" && break
+      kill -0 "$SERVE_PID" 2>/dev/null || break
+      sleep 0.2
+    done
+    [ -n "$port" ] || { wtidy <"$log" >&2; echo "意外：${b} 的看板沒有印出網址" >&2; exit 1; }
+    serve_check_listener "$port" || { wtidy <"$log" >&2; echo "意外：${b} 的連接埠 ${port} 上不是它自己的看板" >&2; exit 1; }
+    # 聆聽的程式跑的是這個工作區自己的看板程式，不是別的工作區或主資料夾的。
+    listener=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t | head -n 1)
+    must_contain "${b} 的看板程序" "$(ps -ww -o command= -p "$listener")" "$(cd "$wt" && pwd -P)/src/stockwatch/dashboard/app.py"
+    [ "$port" -ge 8501 ] || { echo "意外：${b} 的連接埠 ${port} 小於 8501" >&2; exit 1; }
+    [ "$port" -gt "$prev" ] || { echo "意外：第二個看板的連接埠 ${port} 沒有比第一個（${prev}）大" >&2; exit 1; }
+    if [ "$b" = feat/one ]; then
+      echo "  feat/one：網址 http://127.0.0.1:<連接埠 A>/（從 8501 開始找到的空連接埠）"
+    else
+      echo "  feat/two：網址 http://127.0.0.1:<連接埠 B>/（A 被第一個看板占著，自動改用後面的；B 大於 A）"
+    fi
+    echo "    在這個連接埠聆聽的，是這個工作區自己的看板程式"
     uv run --quiet "$root/.claude/skills/mr/shot.py" "http://127.0.0.1:${port}/" "$out/worktree-${b#feat/}-home.png" \
       --streamlit --expect-text "觀察名單" --expect-text "示範資料（虛構，不是真實行情）" \
       --fail-on-text NaN --fail-on-text nan --fail-on-text None >/dev/null
-    echo "  ${b}：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-${b#feat/}-home.png"
+    echo "    首頁有「觀察名單」與「示範資料」標示，截圖 worktree-${b#feat/}-home.png"
+    prev=$port
   done
-  echo "  兩個連接埠不同：是"
-  for p in $dash_pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
-  dash_pids=""
+  stop_dashboards
   for b in one two; do
-    problems=$(grep -nE 'Traceback|Error|Exception' "$work/dash-${b}.log" || true)
+    problems=$(grep -nE 'Traceback|Error|Exception|not available' "$work/dash-${b}.log" || true)
     must_be "feat/${b} 看板紀錄裡的錯誤" "$problems" ""
   done
   echo "  兩個看板都已關掉，紀錄裡沒有錯誤。"
@@ -404,11 +429,31 @@ wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
   echo "\$ scripts/e2e.sh"
   said=$(cd "$root" && scripts/e2e.sh 2>&1) || { printf '%s\n' "$said" >&2; echo "意外：e2e 沒有通過" >&2; exit 1; }
   printf '%s\n' "$said" | sed -E 's/[0-9]+(\.[0-9]+)? ?秒/<秒數>/g; s/:[0-9]{4,5}\//:<連接埠>\//g' | sed 's/^/  /'
-  must_contain "e2e 的最後一行" "$(printf '%s\n' "$said" | tail -n 1)" "e2e：1 個案例全部通過"
+  last=$(printf '%s\n' "$said" | tail -n 1)
+  printf '%s\n' "$last" | grep -qE '^e2e：[1-9][0-9]* 個案例全部通過$' || { echo "意外：e2e 的最後一行是「${last}」" >&2; exit 1; }
+  echo
+  echo "看板壞掉時 e2e 會失敗：在目前提交的另一份複本裡，把首頁的「觀察名單」標題改掉，再跑一次。"
+  broken="$work/e2e-broken"
+  git clone -q --no-hardlinks "$root" "$broken"
+  git -C "$broken" checkout -q --detach "$(git -C "$root" rev-parse HEAD)"
+  pages="$broken/src/stockwatch/dashboard/pages.py"
+  must_be "要改掉的標題行數" "$(grep -c 'st.subheader("觀察名單")' "$pages")" "1"
+  sed -i '' 's/st.subheader("觀察名單")/st.subheader("名單")/' "$pages"
+  must_be "改掉之後的標題行數" "$(grep -c 'st.subheader("觀察名單")' "$pages")" "0"
+  (cd "$broken" && UV_OFFLINE=1 uv sync --frozen --quiet)
+  echo "\$ scripts/e2e.sh   # 在改壞的複本裡"
+  if said=$(cd "$broken" && UV_OFFLINE=1 scripts/e2e.sh 2>&1); then
+    printf '%s\n' "$said" >&2; echo "意外：看板改壞了，e2e 卻通過" >&2; exit 1
+  fi
+  last=$(printf '%s\n' "$said" | tail -n 1)
+  printf '%s\n' "$last" | grep -qE '^e2e：[1-9][0-9]* 個案例中有 [1-9][0-9]* 個失敗$' || { printf '%s\n' "$said" >&2; echo "意外：e2e 的最後一行是「${last}」" >&2; exit 1; }
+  must_contain "e2e 失敗時的輸出" "$said" "觀察名單"
+  printf '%s\n' "$said" | grep -E '觀察名單|e2e：' | sed -E 's/[0-9]+(\.[0-9]+)? ?秒/<秒數>/g; s/:[0-9]{4,5}\//:<連接埠>\//g' | tidy | sed 's/^[[:space:]]*/  /'
+  echo "  結束碼不是 0，失敗的原因指出畫面上少了「觀察名單」。"
   echo
   echo "蓋章時跑的完整檢查（.claude/mr.conf）："
   grep '^BASELINE_CMD=' "$root/.claude/mr.conf" | sed 's/^/  /'
-  echo "它依序執行：scripts/verify.sh、下列審查機制的自我測試（明列，缺檔算失敗）、scripts/e2e.sh。"
+  echo "它依序執行：scripts/verify.sh、下列審查機制的自我測試（明列，缺檔算失敗；版本庫裡有沒列進清單的 *.test.sh 也算失敗）、scripts/e2e.sh。每一步都在清空的環境裡執行，呼叫者設的環境變數傳不進去。"
   sed -n '/^SELF_TESTS=(/,/^)/p' "$root/scripts/verify-full.sh" | sed '1d;$d' | sed 's/^[[:space:]]*/  /'
   must_contain "蓋章用的檢查" "$(grep '^BASELINE_CMD=' "$root/.claude/mr.conf")" "scripts/verify-full.sh"
 } > "$out/e2e.txt"
