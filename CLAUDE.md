@@ -6,7 +6,16 @@
 
 ## 工作流程
 
-- 任何程式變更都走 `mr` 技能：開工先寫驗證計畫，收尾先自審再提 MR。
+任何程式變更都走 `mr` 技能：開工先寫方案與驗證計畫，收尾先自審再提 MR。細節在 `.claude/skills/mr/SKILL.md`，這裡只講大方向：
+
+- **主資料夾**一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在這裡寫程式。每個功能一個 worktree、一個終端機、一個對話。開新功能的兩行指令：
+  - 在主資料夾：`git pull --ff-only origin main && wtp add -b <類型>/<名稱> main`
+  - 在新的終端機：`cd "$(wtp cd <類型>/<名稱>)" && claude`
+  - 已在 worktree 裡時不要 `git switch main`，main 在主資料夾檢出，git 不允許。
+- **模型分工**：主對話（Opus 5.5）寫方案、拆成小批次、檢查結果、處理審查發現、寫 MR 說明；每一批交給 `batch-implementer`（Sonnet 5.5）實作。方案同時請 Gemini（`consult-agy.sh`）獨立出一份，對比後合併，寫進 `docs/plans/<分支>.md`。
+- **逐批**：一批一個提交，依檔位（deep、standard、quick）請不同的審查者審，每批最多三輪。檔位與審查者見 `REVIEW.md`。
+- **收尾**：合併 main（不 rebase）、重新取得證據、驗證審查員做最終核對、蓋章（蓋章時跑完整檢查，含 e2e），然後推送、開 PR。
+- **合併之後**：回主資料夾 `git pull --ff-only origin main`，再 `wtp remove --with-branch <分支>`。
 - 不在 main 上直接提交。合併進 main 必須由使用者明確同意，代理的審查通過不算。
 - 程式碼放在 GitHub 的私有庫（遠端名稱 `origin`）。MR 就是 GitHub 上的 PR，由 `mr` 技能在蓋章之後建立。每個功能推到自己的分支再提 PR；合併在 GitHub 的 PR 上做，代理不推送 main。
 - 成果要看得見：看板上新增或改動的功能，一律用示範資料啟動看板、截圖，放進 MR 說明。還沒有畫面的功能，附指令的實際輸出。
@@ -17,6 +26,8 @@
 ## 指令
 
 - 一鍵基線檢查：`scripts/verify.sh`（含 ruff 靜態檢查、格式檢查與 pytest）
+- 完整檢查：`scripts/verify-full.sh`（基線檢查、審查機制的自我測試、e2e），蓋章時自動執行
+- 端到端檢查：`scripts/e2e.sh`（啟動看板、用瀏覽器看頁面；案例放在 `tests/e2e/`）
 - 安裝相依套件：`uv sync`
 - 測試：`uv run pytest`；格式：`uv run ruff format .`
 - 用示範資料打開看板：`uv run stockwatch dashboard --demo`

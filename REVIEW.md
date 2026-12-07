@@ -32,19 +32,37 @@
 
 ## 高風險路徑
 
-變更碰到以下任何一項就是高風險，必須在 MR 說明裡特別標出並用白話解釋。
+變更碰到以下任何一項就是高風險，必須在 MR 說明裡特別標出並用白話解釋。分兩層，層級決定這一批的審查檔位。
+
+**第一層（檔位 deep）**
 
 - `.env*`、金鑰的讀取、任何對外請求的主機設定
 - `migrations/`，以及任何刪除或改寫既有資料的程式
 - `engine/metrics*`、`engine/rules*`、`portfolio/`：公式、規則與損益
 - 新增或升級相依套件
-- 審查機制本身：`.claude/`、`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、`scripts/verify*.sh`
+- 審查機制的可執行腳本與設定：`.claude/hooks/`、`.claude/settings.json`、`.claude/mr.conf`、`.claude/skills/` 底下除了說明文件（`*.md`）以外的檔案（腳本、程式、反向檢查清單）、`scripts/verify*`、`scripts/e2e*`、`.wtp.yml`
+
+**第二層（檔位至少 standard，不能用 quick）**
+
+- 工作流的說明文件：`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、`.claude/skills/**/*.md`、`.claude/agents/*.md`
 
 審查機制裡的防護規則（關卡、基線檢查的守衛），預設方向必須是擋下或詢問，只放行明確認得的情況。下面三種寫法要回報為重要：
 
 - 列舉危險的情況，沒列到的就放行。寫法是列舉不完的，每補一種就漏掉另一種。
 - 前提不成立時安靜地略過，例如要用的工具或腳本不存在就不檢查。
 - 只拿輸入的一部分來判斷「認得」，其餘部分不看。例如推送規則只看到第一個重導向為止，後面接的 `--force` 就沒被檢查到。「認得」必須是整個輸入都認得，包括前後會改變它意思的東西（環境變數、選項、設定）。
+
+## 檔位與審查者
+
+每一批依它碰到的最高一層決定檔位，一批同時有不同檔位的檔案時取最高的，拿不準就往高的判。審查者同時啟動，範圍是這一批的提交。
+
+| 檔位 | 什麼樣的批次 | 審查者 |
+| --- | --- | --- |
+| deep | 碰到第一層 | `code-review xhigh`（Opus 5.5）、`consult-agy.sh review`（Gemini）、`security-review`、`verification-auditor`（批次模式，含反向檢查） |
+| standard | 一般功能與修正；碰到第二層 | `code-review xhigh`（Opus 5.5）、`consult-agy.sh review`（Gemini）、`verification-auditor`（批次模式） |
+| quick | 只有新增測試、不改行為的註解或文字、`docs/` 底下的說明文件（驗收腳本不算）、純機械性的改動（改名、格式）。修改或刪除既有的測試不算，因為測試可能被改鬆 | `quick-reviewer`（Sonnet 5.5，唯讀） |
+
+任何檔位，只要碰到金鑰、對外請求、SQL 組字串、子行程、刪除檔案，就加跑 `security-review`。不要自動使用 `max` 或 `ultra` 等級。
 
 ## 略過的路徑
 
