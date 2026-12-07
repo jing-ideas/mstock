@@ -1,0 +1,217 @@
+{
+  "說明": "scripts/e2e.sh 的反向檢查清單：每一項只弄壞一處，e2e.test.sh 都要抓到。",
+  "source": "scripts/e2e.sh",
+  "copy": [
+    "scripts/e2e.test.sh"
+  ],
+  "test": [
+    "bash",
+    "scripts/e2e.test.sh"
+  ],
+  "failure_marker": "不符",
+  "jobs": 3,
+  "mutations": [
+    {
+      "name": "案例資料夾不存在時放行",
+      "replace": [
+        [
+          "if [ ! -d \"$dir\" ]; then",
+          "if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "給的是檔案不是資料夾時放行",
+      "replace": [
+        [
+          "if [ ! -d \"$dir\" ]; then",
+          "if [ ! -e \"$dir\" ]; then"
+        ]
+      ]
+    },
+    {
+      "name": "沒有案例時放行",
+      "replace": [
+        [
+          "if [ \"${#cases[@]}\" -eq 0 ]; then",
+          "if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "不是 *.sh 的檔案也當成案例",
+      "replace": [
+        [
+          "-name '*.sh'",
+          "-name '*'"
+        ]
+      ]
+    },
+    {
+      "name": "子資料夾裡的 *.sh 也當成案例",
+      "replace": [
+        [
+          "find \"$dir\" -maxdepth 1 -type f",
+          "find \"$dir\" -type f"
+        ]
+      ]
+    },
+    {
+      "name": "不排序",
+      "replace": [
+        [
+          "| LC_ALL=C sort)",
+          ")"
+        ]
+      ]
+    },
+    {
+      "name": "排序隨使用者的語系",
+      "replace": [
+        [
+          "| LC_ALL=C sort)",
+          "| sort)"
+        ]
+      ]
+    },
+    {
+      "name": "預設資料夾改成目前資料夾底下的 tests/e2e",
+      "replace": [
+        [
+          "dir=${1:-\"$root/tests/e2e\"}",
+          "dir=${1:-tests/e2e}"
+        ]
+      ]
+    },
+    {
+      "name": "資料夾給相對路徑時不轉成絕對路徑",
+      "replace": [
+        [
+          "dir=$(cd \"$dir\" && pwd) || exit 1\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "案例不在版本庫根目錄執行",
+      "replace": [
+        [
+          "(cd \"$root\" && bash \"$f\" \"$case_tmp\")",
+          "(bash \"$f\" \"$case_tmp\")"
+        ]
+      ]
+    },
+    {
+      "name": "案例失敗也印「通過」",
+      "replace": [
+        [
+          "if [ \"$rc\" -eq 0 ]; then",
+          "if [ \"$rc\" -ne 99 ]; then"
+        ]
+      ]
+    },
+    {
+      "name": "案例失敗時不計入失敗數",
+      "replace": [
+        [
+          "    failed=$((failed + 1))\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "有案例失敗時最後一行仍是全部通過",
+      "replace": [
+        [
+          "if [ \"$failed\" -eq 0 ]; then\n  echo",
+          "if true; then\n  echo"
+        ]
+      ]
+    },
+    {
+      "name": "有案例失敗時結束碼仍是 0",
+      "replace": [
+        [
+          "個失敗\"\n  exit 1\n",
+          "個失敗\"\n"
+        ]
+      ]
+    },
+    {
+      "name": "第一個案例失敗就不跑後面的",
+      "replace": [
+        [
+          "  fi\ndone\n\nif [ \"$failed\" -eq 0 ]",
+          "  fi\n  [ \"$failed\" -eq 0 ] || break\ndone\n\nif [ \"$failed\" -eq 0 ]"
+        ]
+      ]
+    },
+    {
+      "name": "失敗時只印最後 1 行輸出",
+      "replace": [
+        [
+          "tail -n 20 \"$log\"",
+          "tail -n 1 \"$log\""
+        ]
+      ]
+    },
+    {
+      "name": "失敗時印出超過 20 行",
+      "replace": [
+        [
+          "tail -n 20 \"$log\"",
+          "tail -n 100 \"$log\""
+        ]
+      ]
+    },
+    {
+      "name": "失敗時不說明沒有輸出",
+      "replace": [
+        [
+          "else echo \"          （沒有任何輸出）\"; fi",
+          "fi"
+        ]
+      ]
+    },
+    {
+      "name": "案例跑完不刪暫存資料夾",
+      "replace": [
+        [
+          "rm -rf \"$case_tmp\"; case_tmp=\"\"\n",
+          "case_tmp=\"\"\n"
+        ]
+      ]
+    },
+    {
+      "name": "所有案例共用同一個暫存資料夾",
+      "replace": [
+        [
+          "  case_tmp=$(mktemp -d \"${TMPDIR:-/tmp}/e2e-case.XXXXXX\") || exit 1\n",
+          "  [ -n \"$case_tmp\" ] || case_tmp=$(mktemp -d \"${TMPDIR:-/tmp}/e2e-case.XXXXXX\") || exit 1\n"
+        ],
+        [
+          "rm -rf \"$case_tmp\"; case_tmp=\"\"\n",
+          ":\n"
+        ]
+      ]
+    },
+    {
+      "name": "結束時不刪輸出用的暫存資料夾",
+      "replace": [
+        [
+          "  rm -rf \"$work\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "全部通過的最後一行改了樣子",
+      "replace": [
+        [
+          "個案例全部通過\"",
+          "個案例都通過了\""
+        ]
+      ]
+    }
+  ]
+}
