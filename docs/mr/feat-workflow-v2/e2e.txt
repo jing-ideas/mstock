@@ -1,0 +1,15 @@
+## 一個指令跑完所有 e2e 案例
+案例放在 tests/e2e/，蓋章時由 scripts/verify-full.sh 自動執行。
+
+$ scripts/e2e.sh
+    通過  dashboard-demo.sh
+  e2e：1 個案例全部通過
+
+蓋章時跑的完整檢查（.claude/mr.conf）：
+  BASELINE_CMD="scripts/verify-full.sh"
+它依序執行：scripts/verify.sh、下列審查機制的自我測試（明列，缺檔算失敗）、scripts/e2e.sh。
+  .claude/skills/mr/consult-agy.test.sh
+  .claude/skills/mr/mutate.test.sh
+  .claude/skills/mr/shot.test.sh
+  scripts/e2e.test.sh
+  scripts/verify.test.sh

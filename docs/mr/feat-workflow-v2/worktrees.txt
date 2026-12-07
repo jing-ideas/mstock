@@ -1,0 +1,22 @@
+## 用 wtp 建工作區
+在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）。
+
+$ wtp add -b feat/one main
+  位置：<暫存資料夾>/wtp-demo/mstock-worktrees/feat/one
+  分支：feat/one；有自己的 .venv；沒有 .env
+$ wtp add -b feat/two main
+  位置：<暫存資料夾>/wtp-demo/mstock-worktrees/feat/two
+  分支：feat/two；有自己的 .venv；沒有 .env
+
+兩個工作區同時用示範資料開看板，各自一個連接埠：
+  feat/one：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-one-home.png
+  feat/two：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-two-home.png
+  兩個連接埠不同：是
+  兩個看板都已關掉，紀錄裡沒有錯誤。
+
+做完的工作區連分支一起刪掉：
+$ wtp remove --with-branch feat/one
+  資料夾與分支都已刪除
+$ wtp remove --with-branch feat/two
+  資料夾與分支都已刪除
+剩下的分支：feat/workflow-v2 main
