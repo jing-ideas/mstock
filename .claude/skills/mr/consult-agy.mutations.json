@@ -207,8 +207,8 @@
       "name": "不檢查 init 宣稱的模型",
       "replace": [
         [
-          "if init_model is not None and init_model != model:",
-          "if False:"
+          "    elif init_model != model:\n        problems.append(f\"init 事件宣稱的模型是",
+          "    elif False:\n        problems.append(f\"init 事件宣稱的模型是"
         ]
       ]
     },
@@ -252,8 +252,8 @@
       "name": "已提交的檔案裡有符號連結也放行",
       "replace": [
         [
-          "120000) die \"已提交的檔案裡有符號連結，不送出：${path}\" ;;",
-          "120000) : ;;"
+          "    120000) die \"已提交的檔案裡有符號連結，不送出：$(qp \"$entry_path\")\" ;;",
+          "    120000) exec_bit=0 ;;"
         ]
       ]
     },
@@ -261,8 +261,8 @@
       "name": "已提交的內容含子模組也放行",
       "replace": [
         [
-          "160000) die \"已提交的內容含子模組，不支援：${path}\" ;;",
-          "160000) : ;;"
+          "    160000) die \"已提交的內容含子模組，不支援：$(qp \"$entry_path\")\" ;;",
+          "    160000) exec_bit=0 ;;"
         ]
       ]
     },
@@ -270,7 +270,7 @@
       "name": "100755 不設可執行權限",
       "replace": [
         [
-          "[ \"$entry_mode\" != 100755 ] || chmod -- +x \"$dest\"",
+          "[ \"$exec_bit\" -eq 0 ] || chmod -- +x \"$dest\"",
           ":"
         ]
       ]
@@ -279,7 +279,7 @@
       "name": "匯出的不是目前的 HEAD",
       "replace": [
         [
-          "git -C \"$root\" ls-tree -r -z HEAD > \"$listing\"",
+          "git -C \"$root\" ls-tree -r -z \"$head_sha\" > \"$listing\"",
           "git -C \"$root\" ls-tree -r -z HEAD~1 > \"$listing\""
         ]
       ]
@@ -294,19 +294,10 @@
       ]
     },
     {
-      "name": "拿掉 --text（-diff 屬性會讓差異變成二進位訊息）",
-      "replace": [
-        [
-          "diff --text --no-color --no-ext-diff --no-textconv",
-          "diff --no-color --no-ext-diff --no-textconv"
-        ]
-      ]
-    },
-    {
       "name": "差異改成對工作區（含未提交的修改），不是對 HEAD",
       "replace": [
         [
-          "\"${base_sha}..HEAD\" -- \\",
+          "\"${base_sha}..${head_sha}\" -- \\",
           "\"${base_sha}\" -- \\"
         ]
       ]
@@ -333,7 +324,7 @@
       "name": "review 的基準不必是 HEAD 的祖先",
       "replace": [
         [
-          "git -C \"$root\" merge-base --is-ancestor \"$base_sha\" HEAD \\\n    || die \"基準「${base}」不是目前 HEAD 的祖先，兩者之間的差異不是一段提交範圍。\"",
+          "git -C \"$root\" merge-base --is-ancestor \"$base_sha\" \"$head_sha\" \\\n    || die \"基準「${base}」不是目前 HEAD 的祖先，兩者之間的差異不是一段提交範圍。\"",
           ":"
         ]
       ]
@@ -393,24 +384,6 @@
       ]
     },
     {
-      "name": "只收 REVIEW.md，根目錄下其他 .md 不收",
-      "replace": [
-        [
-          "      *.md)\n        [ \"$objtype\" = blob ] || continue\n        printf '%s\\0' \"$name\" >> \"$rules_names\"\n        [ \"$name\" != REVIEW.md ] || found_review=1\n        ;;",
-          "      REVIEW.md)\n        [ \"$objtype\" = blob ] || continue\n        printf '%s\\0' \"$name\" >> \"$rules_names\"\n        found_review=1\n        ;;"
-        ]
-      ]
-    },
-    {
-      "name": "根目錄的目錄（不是檔案）也當成規則收進去",
-      "replace": [
-        [
-          "[ \"$objtype\" = blob ] || continue",
-          ":"
-        ]
-      ]
-    },
-    {
       "name": "已提交的檔案裡已經有 _rules-from-main 也放行",
       "replace": [
         [
@@ -423,8 +396,8 @@
       "name": "提示沒有說明審查標準以 _rules-from-main/ 為準",
       "replace": [
         [
-          "審查標準以 _rules-from-main/ 裡的版本為準：",
-          "審查標準："
+          "審查標準以 _rules-from-main/ 裡的版本為準。",
+          "審查標準。"
         ]
       ]
     },
@@ -441,34 +414,7 @@
       "name": "提示檔是符號連結也收",
       "replace": [
         [
-          "[ ! -L \"$file\" ] || die \"${label}不能是符號連結，不送出：${file}\"",
-          ":"
-        ]
-      ]
-    },
-    {
-      "name": "改成 cd（不是 cd -P），符號連結可能騙過去",
-      "replace": [
-        [
-          "real_dir=$(cd -P -- \"$dir\" 2>/dev/null && pwd -P)",
-          "real_dir=$(cd -- \"$dir\" 2>/dev/null && pwd -P)"
-        ]
-      ]
-    },
-    {
-      "name": "不檢查是否在暫存資料夾底下",
-      "replace": [
-        [
-          "[ \"$ok\" -eq 1 ] || die \"${label}不在暫存資料夾裡，不送出：${file}（提示檔與補充說明檔要放在 \\${TMPDIR:-/tmp} 這類系統暫存資料夾底下；版本庫裡的檔案不能當提示檔，要給 Gemini 看版本庫的內容，讓它在工作資料夾裡自己讀）\"",
-          ":"
-        ]
-      ]
-    },
-    {
-      "name": "不檢查是否在 git 版本庫裡",
-      "replace": [
-        [
-          "if git -C \"$real_dir\" rev-parse --git-dir >/dev/null 2>&1; then\n    die \"${label}所在的資料夾在 git 版本庫裡（含裸版本庫），不送出：${file}\"\n  fi",
+          "[ ! -L \"$file\" ] || refuse_input \"$label\" \"是符號連結\" \"$file\"",
           ":"
         ]
       ]
@@ -477,7 +423,7 @@
       "name": "plan 不檢查提示檔的位置",
       "replace": [
         [
-          "require_in_scratch \"$prompt_file\" 提示檔",
+          "require_prompt_file \"$prompt_file\" 提示檔",
           ":"
         ]
       ]
@@ -486,7 +432,7 @@
       "name": "review 不檢查補充說明檔的位置",
       "replace": [
         [
-          "require_in_scratch \"$extra_file\" 補充說明檔",
+          "require_prompt_file \"$extra_file\" 補充說明檔",
           ":"
         ]
       ]
@@ -504,8 +450,8 @@
       "name": "失敗時留下舊的輸出檔",
       "replace": [
         [
-          "rm -f -- \"$outfile\"",
-          ":"
+          "rm -f -- \"$outfile\" \"$raw_out\" \"$raw_err\"",
+          "rm -f -- \"$raw_out\" \"$raw_err\""
         ]
       ]
     },
@@ -684,8 +630,8 @@
       "name": "版本庫沒有任何提交也放行",
       "replace": [
         [
-          "git -C \"$root\" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 \\\n  || die \"版本庫還沒有任何提交，沒有可以匯出的內容。\"",
-          ":"
+          "head_sha=$(git -C \"$root\" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) \\\n  || die \"版本庫還沒有任何提交，沒有可以匯出的內容。\"",
+          "head_sha=$(git -C \"$root\" rev-parse HEAD 2>/dev/null || true)"
         ]
       ]
     },
@@ -704,15 +650,6 @@
         [
           "cleanup() { stop_agy; [ -z \"$work\" ] || rm -rf -- \"$work\"; }",
           "cleanup() { [ -z \"$work\" ] || rm -rf -- \"$work\"; }"
-        ]
-      ]
-    },
-    {
-      "name": "KILL 不送子程序（只殺 agy 本身）",
-      "replace": [
-        [
-          "pkill -KILL -P \"$pid\" 2>/dev/null || true   # TERM 殺不掉時，連子程序也要送 KILL，不能只殺 agy 本身",
-          ":"
         ]
       ]
     },
@@ -767,6 +704,905 @@
         [
           "for name in HOME USER LOGNAME PATH SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM \\\n            HTTP_PROXY",
           "for name in SECRET_TEST_VAR HOME USER LOGNAME PATH SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM \\\n            HTTP_PROXY"
+        ]
+      ]
+    },
+    {
+      "name": "提示檔不必直接在專用資料夾裡（不比對資料夾）",
+      "replace": [
+        [
+          "[ \"$parent\" = \"$prompt_dir\" ] || refuse_input \"$label\" \"不是直接放在專用提示資料夾 ${prompt_dir} 裡\" \"$file\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "檔名是空的也放行",
+      "replace": [
+        [
+          "    ''|-*|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)",
+          "    -*|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)"
+        ]
+      ]
+    },
+    {
+      "name": "檔名以 - 開頭也放行",
+      "replace": [
+        [
+          "    ''|-*|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)",
+          "    ''|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)"
+        ]
+      ]
+    },
+    {
+      "name": "檔名以 . 開頭也放行",
+      "replace": [
+        [
+          "    ''|-*|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)",
+          "    ''|-*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)"
+        ]
+      ]
+    },
+    {
+      "name": "檔名含英數字與 . _ - 以外的字元也放行",
+      "replace": [
+        [
+          "    ''|-*|.*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)",
+          "    ''|-*|.*)"
+        ]
+      ]
+    },
+    {
+      "name": "專用資料夾是符號連結也放行",
+      "replace": [
+        [
+          "if [ -L \"$prompt_dir\" ]; then dir_problem=\"是符號連結\"\n  elif",
+          "if false; then dir_problem=\"是符號連結\"\n  elif"
+        ]
+      ]
+    },
+    {
+      "name": "專用資料夾還不存在也放行",
+      "replace": [
+        [
+          "elif [ ! -e \"$prompt_dir\" ]; then dir_problem=\"還不存在\"",
+          "elif false; then dir_problem=\"還不存在\""
+        ]
+      ]
+    },
+    {
+      "name": "專用資料夾不是資料夾也放行",
+      "replace": [
+        [
+          "elif [ ! -d \"$prompt_dir\" ]; then dir_problem=\"不是資料夾\"",
+          "elif false; then dir_problem=\"不是資料夾\""
+        ]
+      ]
+    },
+    {
+      "name": "專用資料夾的權限不檢查",
+      "replace": [
+        [
+          "      *) dir_problem=\"權限不是 700（現在是 ${lsout:0:10}），自己以外的人也能存取\" ;;",
+          "      *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "plan 與 review 不檢查專用資料夾本身",
+      "replace": [
+        [
+          "[ -z \"$dir_problem\" ] || refuse_input \"$label\" \"所在的專用提示資料夾${dir_problem}\" \"$file\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "提示檔不是一般檔案也放行",
+      "replace": [
+        [
+          "[ -f \"$file\" ] || refuse_input \"$label\" \"不是一般檔案\" \"$file\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "找不到提示檔時不報「找不到」",
+      "replace": [
+        [
+          "[ -e \"$file\" ] || [ -L \"$file\" ] || die \"找不到${label}：$(qp \"$file\")\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "prompt-dir 不修正被放寬的權限",
+      "replace": [
+        [
+          "chmod 700 \"$prompt_dir\" || die \"改不了專用提示資料夾的權限：$(qp \"$prompt_dir\")\"",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "prompt-dir 多給參數也放行",
+      "replace": [
+        [
+          "prompt-dir) [ \"$#\" -eq 1 ] || usage; make_prompt_dir; exit 0 ;;",
+          "prompt-dir) make_prompt_dir; exit 0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "TMPDIR 是相對路徑也放行",
+      "replace": [
+        [
+          "    *) die \"TMPDIR 要是絕對路徑，現在是「$(qp \"$base\")」，算不出專用提示資料夾的位置，不送出提示檔與補充說明檔。\" ;;",
+          "    *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "專用資料夾的位置不取實體路徑",
+      "replace": [
+        [
+          "phys=$(cd -P -- \"$base\" 2>/dev/null && pwd -P && echo x)",
+          "phys=$(cd -- \"$base\" 2>/dev/null && pwd && echo x)"
+        ]
+      ]
+    },
+    {
+      "name": "暫存資料夾名稱以換行結尾時悄悄削掉換行",
+      "replace": [
+        [
+          "&& pwd -P && echo x)",
+          "&& pwd -P)"
+        ],
+        [
+          "  phys=${phys%x}\n  phys=${phys%$'\\n'}\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "暫存資料夾的路徑含控制字元也放行",
+      "replace": [
+        [
+          "    *[[:cntrl:]]*) die \"暫存資料夾的實體路徑含有換行或其他控制字元，不支援，不送出提示檔與補充說明檔：$(qp \"$phys\")\" ;;",
+          "    *[[:cntrl:]]*) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "提示檔可以就是輸出檔旁邊的原始輸出檔",
+      "replace": [
+        [
+          "  [ ! \"$raw_out\" -ef \"$prompt_file\" ] && [ ! \"$raw_err\" -ef \"$prompt_file\" ] \\\n    || die \"提示檔不能就是輸出檔旁邊的原始輸出檔（${outfile}.agy-raw.*），否則提示會被刪掉：${prompt_file}\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "補充說明檔可以就是輸出檔旁邊的原始輸出檔",
+      "replace": [
+        [
+          "  [ ! \"$raw_out\" -ef \"$extra_file\" ] && [ ! \"$raw_err\" -ef \"$extra_file\" ] \\\n    || die \"補充說明檔不能就是輸出檔旁邊的原始輸出檔（${outfile}.agy-raw.*），否則它會被刪掉：${extra_file}\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "訊息裡的路徑不跳脫控制字元",
+      "replace": [
+        [
+          "    *[[:cntrl:]]*) LC_ALL=C printf '%q' \"$1\" ;;",
+          "    *[[:cntrl:]]*) printf '%s' \"$1\" ;;"
+        ]
+      ]
+    },
+    {
+      "name": "匯出不驗證路徑",
+      "replace": [
+        [
+          "  path_ok \"$entry_path\" || die \"已提交的路徑不安全（空的一段、. 或 ..、開頭是 /、含 .git），不送出：$(qp \"$entry_path\")\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "路徑裡的 .. 也放行",
+      "replace": [
+        [
+          "      ''|.|..) return 1 ;;",
+          "      ''|.) return 1 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "路徑裡的 . 也放行",
+      "replace": [
+        [
+          "      ''|.|..) return 1 ;;",
+          "      ''|..) return 1 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "路徑裡空的一段（連續的 /、開頭或結尾的 /）也放行",
+      "replace": [
+        [
+          "      ''|.|..) return 1 ;;",
+          "      .|..) return 1 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "路徑裡叫 .git 的一段也放行",
+      "replace": [
+        [
+          "      [.][Gg][Ii][Tt]) return 1 ;;\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "叫 .git 的一段只擋小寫",
+      "replace": [
+        [
+          "      [.][Gg][Ii][Tt]) return 1 ;;",
+          "      .git) return 1 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "已提交的項目模式不是 100644、100755 也放行（模式沒有白名單）",
+      "replace": [
+        [
+          "    *)      die \"已提交的項目不是一般檔案（模式 ${entry_mode}），不送出：$(qp \"$entry_path\")\" ;;",
+          "    *)      exec_bit=0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "匯出時目的路徑已存在也放行（只差大小寫的名字互相覆蓋）",
+      "replace": [
+        [
+          "  if [ -e \"$2\" ] || [ -L \"$2\" ]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "建不了資料夾時不報錯",
+      "replace": [
+        [
+          "mkdir -p -- \"${2%/*}\" || die \"建不了資料夾，匯出 $(qp \"$3\") 失敗。\"",
+          "mkdir -p -- \"${2%/*}\" || true"
+        ]
+      ]
+    },
+    {
+      "name": "在最後一個 TAB 切開路徑（不是第一個）",
+      "replace": [
+        [
+          "  meta=${entry%%$'\\t'*}\n  entry_path=${entry#*$'\\t'}",
+          "  meta=${entry%$'\\t'*}\n  entry_path=${entry##*$'\\t'}"
+        ]
+      ]
+    },
+    {
+      "name": "匯出用 dirname 取資料夾（會吃掉結尾的換行）",
+      "replace": [
+        [
+          "mkdir -p -- \"${2%/*}\" || die",
+          "mkdir -p -- \"$(dirname -- \"$2\")\" || die"
+        ]
+      ]
+    },
+    {
+      "name": "匯出的 read 不關掉 IFS（會削掉路徑結尾的空白與 TAB）",
+      "replace": [
+        [
+          "while IFS= read -r -d '' -u 3 entry || [ -n \"$entry\" ]; do\n  parse_entry \"$entry\"\n  case \"$entry_mode\" in\n    100644)",
+          "while read -r -d '' -u 3 entry || [ -n \"$entry\" ]; do\n  parse_entry \"$entry\"\n  case \"$entry_mode\" in\n    100644)"
+        ]
+      ]
+    },
+    {
+      "name": "ls-tree 的輸出沒有 TAB 也放行",
+      "replace": [
+        [
+          "    *) die \"git ls-tree 的輸出格式不認得（找不到 TAB）。\" ;;",
+          "    *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "ls-tree 的模式不是數字也放行",
+      "replace": [
+        [
+          "    ''|*[!0-7]*) die \"git ls-tree 的輸出格式不認得（模式不是數字）。\" ;;",
+          "    ''|*[!0-7]*) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "ls-tree 的型態不認得也放行",
+      "replace": [
+        [
+          "    *) die \"git ls-tree 的輸出格式不認得（型態「${objtype}」）。\" ;;",
+          "    *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "ls-tree 的物件編號不是十六進位也放行",
+      "replace": [
+        [
+          "    ''|*[!0-9a-f]*) die \"git ls-tree 的輸出格式不認得（物件編號不是十六進位）。\" ;;",
+          "    ''|*[!0-9a-f]*) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "ls-tree 的物件編號長度不對也放行",
+      "replace": [
+        [
+          "  [ \"${#entry_sha}\" -eq 40 ] || [ \"${#entry_sha}\" -eq 64 ] || die \"git ls-tree 的輸出格式不認得（物件編號長度不對）。\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "主分支規則文件的模式不是 100644、100755 也放行",
+      "replace": [
+        [
+          "      *) die \"主分支「${main_branch}」（${main_ref_label}）上的規則文件 $(qp \"$entry_path\") 不是一般檔案（模式 ${entry_mode}），不能當審查規則。\" ;;",
+          "      *) : ;;"
+        ]
+      ]
+    },
+    {
+      "name": "主分支規則文件的路徑不驗證",
+      "replace": [
+        [
+          "    path_ok \"$entry_path\" || die \"主分支「${main_branch}」（${main_ref_label}）上的規則文件路徑不安全（空的一段、. 或 ..、含 .git）：$(qp \"$entry_path\")\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "規則只收根目錄的 .md，.claude/ 底下的不收",
+      "replace": [
+        [
+          "      .claude/*.md) collect=1 ;;",
+          "      .claude/*.md) collect=0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "規則只收 .claude/ 底下的 .md，根目錄的不收",
+      "replace": [
+        [
+          "      *.md)         collect=1 ;;",
+          "      *.md)         collect=0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "規則連其他資料夾底下的 .md 也收",
+      "replace": [
+        [
+          "      */*)          collect=0 ;;",
+          "      */*.md)       collect=1 ;;\n      */*)          collect=0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "規則只收 REVIEW.md（連根目錄的其他 .md 都不收）",
+      "replace": [
+        [
+          "      *.md)         collect=1 ;;",
+          "      REVIEW.md)    collect=1 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "主分支上 .claude 不是資料夾也放行",
+      "replace": [
+        [
+          "      .claude) die \"主分支「${main_branch}」（${main_ref_label}）上的 .claude 不是資料夾（模式 ${entry_mode}），規則文件放不進來。\" ;;",
+          "      .claude) collect=0 ;;"
+        ]
+      ]
+    },
+    {
+      "name": "主分支的清單不遞迴（.claude/ 底下的收不到）",
+      "replace": [
+        [
+          "git -C \"$root\" ls-tree -r -z \"$main_sha\" > \"$main_listing\"",
+          "git -C \"$root\" ls-tree -z \"$main_sha\" > \"$main_listing\""
+        ]
+      ]
+    },
+    {
+      "name": "提示沒有要求被引用的文件優先讀 _rules-from-main/ 裡的",
+      "replace": [
+        [
+          "只要 _rules-from-main/ 裡有，就讀那裡的版本",
+          "只要 _rules-from-main/ 裡有，也可以讀那裡的版本"
+        ]
+      ]
+    },
+    {
+      "name": "提示沒有說明 REVIEW.md 說略過或只供對照的文件照它的說法處理",
+      "replace": [
+        [
+          "REVIEW.md 說要略過、或只供對照的文件，照 REVIEW.md 的說法處理。",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "提示沒有說明 _rules-from-main/ 放根目錄與 .claude/ 的 Markdown",
+      "replace": [
+        [
+          "根目錄與 .claude/ 底下所有的 Markdown（*.md）",
+          "根目錄底下所有的 *.md"
+        ]
+      ]
+    },
+    {
+      "name": "規則文件的清單取自被審的 HEAD，不是主分支",
+      "replace": [
+        [
+          "git -C \"$root\" ls-tree -r -z \"$main_sha\" > \"$main_listing\"",
+          "git -C \"$root\" ls-tree -r -z HEAD > \"$main_listing\""
+        ]
+      ]
+    },
+    {
+      "name": "審查規則取自被審的 HEAD，不是主分支（主分支存在時解析成 HEAD）",
+      "replace": [
+        [
+          "  main_ref_label=$main_ref\n",
+          "  main_ref_label=$main_ref\n  main_sha=$(git -C \"$root\" rev-parse HEAD)\n"
+        ]
+      ]
+    },
+    {
+      "name": "審查規則的內容讀自被審的 HEAD，不是主分支的物件",
+      "replace": [
+        [
+          "    parse_entry \"$entry\"\n    write_blob \"$entry_sha\" \"$tree/_rules-from-main/$entry_path\"",
+          "    parse_entry \"$entry\"\n    entry_sha=$(git -C \"$root\" rev-parse \"HEAD:${entry_path}\")\n    write_blob \"$entry_sha\" \"$tree/_rules-from-main/$entry_path\""
+        ]
+      ]
+    },
+    {
+      "name": "改成複製整個工作區",
+      "replace": [
+        [
+          "git -C \"$root\" ls-tree -r -z \"$head_sha\" > \"$listing\" || die \"列出 HEAD（${head_sha}）的檔案清單失敗。\"",
+          "cp -R \"$root/.\" \"$tree\"; : > \"$listing\""
+        ]
+      ]
+    },
+    {
+      "name": "匯出讀工作區的檔案，不是提交裡的物件",
+      "replace": [
+        [
+          "git -C \"$root\" cat-file blob \"$1\" > \"$2\" || die \"匯出 $(qp \"$3\") 失敗。\"",
+          "cp -- \"$root/$3\" \"$2\" || die \"匯出 $(qp \"$3\") 失敗。\""
+        ]
+      ]
+    },
+    {
+      "name": "匯出改回 git archive HEAD | tar -x",
+      "replace": [
+        [
+          "git -C \"$root\" ls-tree -r -z \"$head_sha\" > \"$listing\" || die \"列出 HEAD（${head_sha}）的檔案清單失敗。\"",
+          "git -C \"$root\" archive HEAD | tar -x -C \"$tree\"; : > \"$listing\""
+        ]
+      ]
+    },
+    {
+      "name": "agy 不另開程序群組（拿掉 set -m）",
+      "replace": [
+        [
+          "set -m\n( cd \"$tree\"",
+          "( cd \"$tree\""
+        ]
+      ]
+    },
+    {
+      "name": "不確認程序群組有沒有建起來",
+      "replace": [
+        [
+          "elif kill -0 \"$agy_pid\" 2>/dev/null; then\n  kill -KILL",
+          "elif false; then\n  kill -KILL"
+        ]
+      ]
+    },
+    {
+      "name": "TERM 只送 agy 本身，不送整個群組",
+      "replace": [
+        [
+          "    kill -TERM -- \"-$pgid\" 2>/dev/null || true",
+          "    kill -TERM \"$pid\" 2>/dev/null || true"
+        ]
+      ]
+    },
+    {
+      "name": "KILL 只送 agy 本身，不送整個群組",
+      "replace": [
+        [
+          "      kill -KILL -- \"-$pgid\" 2>/dev/null || true",
+          "      kill -KILL \"$pid\" 2>/dev/null || true"
+        ]
+      ]
+    },
+    {
+      "name": "agy 跑完之後不掃它留下的子程序",
+      "replace": [
+        [
+          "{ wait \"$agy_pid\"; } 2>/dev/null || agy_code=$?\nagy_pid=\"\"\n",
+          "{ wait \"$agy_pid\"; } 2>/dev/null || agy_code=$?\nagy_pid=\"\"\nagy_pgid=\"\"\n"
+        ]
+      ]
+    },
+    {
+      "name": "TERM 之後不給緩衝，直接 KILL",
+      "replace": [
+        [
+          "[ \"$n\" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done\n    if group_alive",
+          "[ \"$n\" -lt 0 ]; do sleep 0.1; n=$((n + 1)); done\n    if group_alive"
+        ]
+      ]
+    },
+    {
+      "name": "沒有 init 事件也放行",
+      "replace": [
+        [
+          "if not inits:\n    problems.append(\"沒有 init 事件",
+          "if False:\n    problems.append(\"沒有 init 事件"
+        ]
+      ]
+    },
+    {
+      "name": "有多個 init 事件也放行",
+      "replace": [
+        [
+          "elif len(inits) > 1:",
+          "elif False:"
+        ]
+      ]
+    },
+    {
+      "name": "init 的內容不是物件也放行",
+      "replace": [
+        [
+          "elif not isinstance(inits[0], dict):",
+          "elif False:"
+        ]
+      ]
+    },
+    {
+      "name": "init 的 model 不是非空字串也放行",
+      "replace": [
+        [
+          "    if not isinstance(init_model, str) or not init_model:",
+          "    if False:"
+        ]
+      ]
+    },
+    {
+      "name": "init 的 model 是空字串也放行",
+      "replace": [
+        [
+          "    if not isinstance(init_model, str) or not init_model:",
+          "    if not isinstance(init_model, str):"
+        ]
+      ]
+    },
+    {
+      "name": "init 的 model 不檢查型態（只擋空值）",
+      "replace": [
+        [
+          "    if not isinstance(init_model, str) or not init_model:",
+          "    if not init_model:"
+        ]
+      ]
+    },
+    {
+      "name": "不設 GIT_OPTIONAL_LOCKS=0",
+      "replace": [
+        [
+          "export GIT_OPTIONAL_LOCKS=0",
+          ":"
+        ]
+      ]
+    },
+    {
+      "name": "review 前順手跑 git diff --quiet（會改寫 .git/index）",
+      "replace": [
+        [
+          "  empty_tree=$(git -C \"$root\" hash-object -t tree /dev/null)",
+          "  git -C \"$root\" diff --quiet -- || true\n  empty_tree=$(git -C \"$root\" hash-object -t tree /dev/null)"
+        ]
+      ]
+    },
+    {
+      "name": "差異不用空樹當屬性來源（拿掉 --attr-source）",
+      "replace": [
+        [
+          "git -C \"$root\" \"--attr-source=${empty_tree}\" -c core.attributesFile=/dev/null \\",
+          "git -C \"$root\" -c core.attributesFile=/dev/null \\"
+        ]
+      ]
+    },
+    {
+      "name": "差異不關掉全域屬性檔（拿掉 core.attributesFile）",
+      "replace": [
+        [
+          "git -C \"$root\" \"--attr-source=${empty_tree}\" -c core.attributesFile=/dev/null \\",
+          "git -C \"$root\" \"--attr-source=${empty_tree}\" \\"
+        ]
+      ]
+    },
+    {
+      "name": "差異加上 --text（二進位檔的位元組會灌進差異）",
+      "replace": [
+        [
+          "diff --no-color --no-ext-diff --no-textconv \"${base_sha}..${head_sha}\"",
+          "diff --text --no-color --no-ext-diff --no-textconv \"${base_sha}..${head_sha}\""
+        ]
+      ]
+    },
+    {
+      "name": "git 不支援 --attr-source 時退回別的做法，不是失敗",
+      "replace": [
+        [
+          "    die \"這台 git 不支援 --attr-source（需要 git 2.40 以上），沒辦法讓提交裡的 .gitattributes 不影響差異，不送出。目前的版本：$(git --version 2>&1 | head -n 1)\"",
+          "    git -C \"$root\" -c core.attributesFile=/dev/null diff --text --no-color --no-ext-diff --no-textconv \"${base_sha}..${head_sha}\" -- > \"$tree/REVIEW-DIFF.patch\""
+        ]
+      ]
+    },
+    {
+      "name": "git 不支援 --attr-source 時當成一般的差異失敗（不說明需要 2.40 以上）",
+      "replace": [
+        [
+          "  elif [ \"$diff_rc\" -eq 129 ] || grep -qi 'attr-source' \"$diff_err\"; then",
+          "  elif false; then"
+        ]
+      ]
+    },
+    {
+      "name": "review 的差異範圍只取最後一個提交",
+      "replace": [
+        [
+          "\"${base_sha}..${head_sha}\" -- \\",
+          "\"${head_sha}~1..${head_sha}\" -- \\"
+        ]
+      ]
+    },
+    {
+      "name": "HEAD 不是一開始解析成 SHA，匯出時又讀一次 HEAD",
+      "replace": [
+        [
+          "git -C \"$root\" ls-tree -r -z \"$head_sha\" > \"$listing\"",
+          "git -C \"$root\" ls-tree -r -z HEAD > \"$listing\""
+        ]
+      ]
+    },
+    {
+      "name": "產生差異時又讀一次 HEAD，不用一開始的 SHA",
+      "replace": [
+        [
+          "\"${base_sha}..${head_sha}\" -- \\",
+          "\"${base_sha}..HEAD\" -- \\"
+        ]
+      ]
+    },
+    {
+      "name": "提示裡寫的是 HEAD 字樣，不是一開始的提交編號",
+      "replace": [
+        [
+          "內容是 git diff '\"${base_sha}\"'..'\"${head_sha}\"'（HEAD 在這次執行開始時的提交）。",
+          "內容是 git diff '\"${base_sha}\"'..HEAD。"
+        ]
+      ]
+    },
+    {
+      "name": "agy 結束碼不是 0 時不留原始輸出",
+      "replace": [
+        [
+          "  } >&2\n  save_raw\n  exit 1\nfi",
+          "  } >&2\n  exit 1\nfi"
+        ]
+      ]
+    },
+    {
+      "name": "解析失敗時不留原始輸出",
+      "replace": [
+        [
+          "if [ \"$py_rc\" -ne 0 ]; then\n  save_raw\n  exit \"$py_rc\"\nfi",
+          "if [ \"$py_rc\" -ne 0 ]; then\n  exit \"$py_rc\"\nfi"
+        ]
+      ]
+    },
+    {
+      "name": "成功時也留著原始輸出",
+      "replace": [
+        [
+          "if [ \"$py_rc\" -ne 0 ]; then\n  save_raw\n  exit \"$py_rc\"\nfi",
+          "save_raw\nif [ \"$py_rc\" -ne 0 ]; then\n  exit \"$py_rc\"\nfi"
+        ]
+      ]
+    },
+    {
+      "name": "這次執行開始時不刪上一次的原始輸出",
+      "replace": [
+        [
+          "rm -f -- \"$outfile\" \"$raw_out\" \"$raw_err\"",
+          "rm -f -- \"$outfile\""
+        ]
+      ]
+    },
+    {
+      "name": "原始輸出檔的權限不是 600",
+      "replace": [
+        [
+          "( umask 077; set -C;",
+          "( umask 022; set -C;"
+        ],
+        [
+          "&& chmod 600 \"$raw_out\" \"$raw_err\" 2>/dev/null; then",
+          "&& chmod 644 \"$raw_out\" \"$raw_err\" 2>/dev/null; then"
+        ]
+      ]
+    },
+    {
+      "name": "原始輸出不留標準錯誤",
+      "replace": [
+        [
+          " && cat -- \"$errlog\" > \"$raw_err\" ) 2>/dev/null",
+          " && : > \"$raw_err\" ) 2>/dev/null"
+        ]
+      ]
+    },
+    {
+      "name": "錯誤訊息最後不印原始輸出檔的路徑",
+      "replace": [
+        [
+          "      printf '    %s\\n' \"$raw_out\" \"$raw_err\"\n",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "提示不要求不要啟動子代理",
+      "replace": [
+        [
+          "不要啟動子代理（subagent），所有工作自己用讀檔、列目錄、搜尋的工具完成。",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "agy 在版本庫本身執行，不是在匯出的資料夾",
+      "replace": [
+        [
+          "( cd \"$tree\" && exec env -i",
+          "( cd \"$root\" && exec env -i"
+        ]
+      ]
+    },
+    {
+      "name": "不檢查結尾記號",
+      "replace": [
+        [
+          "if lines[-1].strip() != marker:",
+          "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "結尾記號出現在回覆裡任何位置都算",
+      "replace": [
+        [
+          "if lines[-1].strip() != marker:",
+          "if marker not in response:"
+        ]
+      ]
+    },
+    {
+      "name": "輸出檔留著結尾記號",
+      "replace": [
+        [
+          "body = \"\\n\".join(lines[:-1]).rstrip()",
+          "body = \"\\n\".join(lines).rstrip()"
+        ]
+      ]
+    },
+    {
+      "name": "回覆只有結尾記號也放行",
+      "replace": [
+        [
+          "if not body.strip():",
+          "if False:"
+        ]
+      ]
+    },
+    {
+      "name": "提示不要求結尾記號",
+      "replace": [
+        [
+          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\"",
+          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\""
+        ]
+      ]
+    },
+    {
+      "name": "提示不加工具限制",
+      "replace": [
+        [
+          "prompt=\"${prompt}\"$'\\n\\n'\"${restriction}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\"",
+          "prompt=\"${prompt}\"$'\\n\\n'\"回覆的最後一行只寫${end_marker}\""
+        ]
+      ]
+    },
+    {
+      "name": "工具步驟以最先出現的狀態為準",
+      "replace": [
+        [
+          "steps[index] = [step_type, state, step.get(\"tool_name\")]",
+          "steps.setdefault(index, [step_type, state, step.get(\"tool_name\")])"
+        ]
+      ]
+    },
+    {
+      "name": "工具步驟停在 ACTIVE 也放行",
+      "replace": [
+        [
+          "allowed_final = (\"DONE\", \"ERROR\") if step_type == \"tool\" else (\"DONE\",)",
+          "allowed_final = (\"DONE\", \"ERROR\", \"ACTIVE\") if step_type == \"tool\" else (\"DONE\",)"
+        ]
+      ]
+    },
+    {
+      "name": "拿掉 env -i（連呼叫者的其他環境變數一起給 agy）",
+      "replace": [
+        [
+          "exec env -i \"${agy_env[@]}\" \"$agy_bin\"",
+          "exec \"$agy_bin\""
+        ]
+      ]
+    },
+    {
+      "name": "環境變數的允許清單少了 HOME",
+      "replace": [
+        [
+          "for name in HOME USER LOGNAME",
+          "for name in USER LOGNAME"
+        ]
+      ]
+    },
+    {
+      "name": "環境變數的允許清單少了 HTTPS_PROXY",
+      "replace": [
+        [
+          "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; do",
+          "HTTP_PROXY http_proxy https_proxy ALL_PROXY all_proxy; do"
+        ]
+      ]
+    },
+    {
+      "name": "摘要把出錯的步驟也算進工具呼叫",
+      "replace": [
+        [
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\" and state == \"DONE\")",
+          "tool_total = sum(1 for step_type, state, _name in steps.values() if step_type == \"tool\" and state in (\"DONE\", \"ERROR\"))"
         ]
       ]
     }
