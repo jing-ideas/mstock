@@ -12,7 +12,8 @@
 # 需相容 macOS 內建的 bash 3.2。
 set -u
 
-root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+# CDPATH= ：環境裡匯出了 CDPATH 時，相對路徑的 cd 會跑到別的資料夾，還會把路徑印出來。
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
 
 # 參數只認得「沒有」或「一個非空的案例資料夾」。多餘的參數、空字串都不能安靜地忽略或退回預設：
 # 那樣會讓人以為檢查的是自己指定的資料夾，其實跑的是別的（或什麼都沒檢查）。
@@ -34,17 +35,7 @@ if [ ! -d "$dir" ]; then
   exit 1
 fi
 # 取實體路徑：資料夾是符號連結時，find 不會進去找，會誤報「沒有任何案例」。
-dir=$(cd "$dir" && pwd -P) || exit 1
-
-# 排序固定用 C 的排序規則，結果不隨使用者的語系改變。只改這一個指令的環境，不影響案例。
-cases=()
-while IFS= read -r f; do cases+=("$f"); done < <(
-  find "$dir" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)
-
-if [ "${#cases[@]}" -eq 0 ]; then
-  echo "沒有任何 e2e 案例（資料夾：${dir}，找不到 *.sh）" >&2
-  exit 1
-fi
+dir=$(CDPATH= cd -- "$dir" && pwd -P) || exit 1
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/e2e.XXXXXX") || exit 1
 case_tmp=""
@@ -55,9 +46,37 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# 列出案例。路徑一律以 NUL 分隔（-print0、sort -z、read -d ''）：檔名可以含換行，一行一行讀的話，
+# $'ok\nprobe.sh' 會被拆成 ok 與 probe.sh 兩筆，後者會變成去執行版本庫根目錄裡的 probe.sh。
+# 每個工具的結束碼都要看：find 或 sort 出錯時案例會少，不能當成「只有這幾個」。
+# 排序固定用 C 的排序規則，結果不隨使用者的語系改變。只改這一個指令的環境，不影響案例。
+# 不限 -type f：*.sh 若不是一般檔案（符號連結、資料夾…），要在下面明說失敗，不能被安靜地漏掉。
+if ! find "$dir" -maxdepth 1 -name '*.sh' -print0 >"$work/found" 2>"$work/err"; then
+  echo "列不出案例資料夾裡的檔案（find 失敗）：${dir}" >&2
+  head -n 5 "$work/err" | sed 's/^/  /' >&2
+  exit 1
+fi
+if ! LC_ALL=C sort -z <"$work/found" >"$work/sorted" 2>"$work/err"; then
+  echo "案例排序失敗（sort 失敗）：${dir}" >&2
+  head -n 5 "$work/err" | sed 's/^/  /' >&2
+  exit 1
+fi
+cases=()
+while IFS= read -r -d '' f; do cases+=("$f"); done < "$work/sorted"
+
+if [ "${#cases[@]}" -eq 0 ]; then
+  echo "沒有任何 e2e 案例（資料夾：${dir}，找不到 *.sh）" >&2
+  exit 1
+fi
+
 failed=0
 for f in "${cases[@]}"; do
-  name=$(basename "$f")
+  name=${f##*/}
+  name=${name//[[:cntrl:]]/?}   # 名稱只用來顯示：控制字元換成問號，免得弄亂輸出
+  if [ -L "$f" ] || [ ! -f "$f" ]; then
+    failed=$((failed + 1)); printf '  失敗  %s：不是一般檔案（符號連結、資料夾或其他），e2e 不執行它；請改成一般的 *.sh 檔案或移出這個資料夾\n' "$name"
+    continue
+  fi
   case_tmp=$(mktemp -d "${TMPDIR:-/tmp}/e2e-case.XXXXXX") || exit 1
   log="$work/case.log"
   rc=0

@@ -4,7 +4,7 @@
 # 修改 verify-full.sh 之後必須執行。不啟動看板、不連網。失敗的情境一律檢查理由的文字，不只看結束碼。
 set -u
 
-here=$(cd "$(dirname "$0")/.." && pwd)
+here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-full-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 pass=0; failed=0
@@ -66,7 +66,9 @@ run_full() {  # run_full [NAME=值…]：在別的資料夾執行，並在呼叫
   out=$(cd "$tmp/elsewhere" && env "$@" bash "$repo/scripts/verify-full.sh" 2>&1); code=$?
 }
 
-# 呼叫者匯出一個同名的殼層函式 env（bash 會把匯出的函式傳給子殼層），蓋掉 env 指令。
+# 呼叫者匯出一個名為 env 的殼層函式（bash 會把匯出的函式傳給子殼層），蓋掉 env 指令。
+# 這只測「env 這一個名字」：匯出名為 command、exit、grep 的函式或設定 BASH_ENV，這支腳本一樣擋不住
+#（verify-full.sh 的 clean_env 有照實寫）。所以這一項不是在證明防得了匯出函式。
 # 函式照樣呼叫真的 env，但先在記錄檔寫一行：verify-full.sh 若用到它，記錄檔就不是空的。
 hijack_log="$tmp/hijack.log"
 run_full_hijacked() {
@@ -160,6 +162,13 @@ run_full
 expect fail "沒列進清單、檔名跟清單裡的相同但在別的資料夾" "失敗  tools/verify.test.sh：版本庫裡有這個自我測試，但沒列進"
 ran tools/verify.test.sh && bad "沒列進清單的測試不該被執行" || good
 
+# 比對是整條路徑完全相同，不是「結尾相同」：多一層資料夾的 nested/scripts/verify.test.sh 結尾跟清單裡的一項一樣，
+# 但它是另一個檔案，沒列進清單就要失敗。
+fresh; stub nested/scripts/verify.test.sh 0 "結尾相同、前面多一層資料夾"; git add -A
+run_full
+expect fail "沒列進清單、路徑結尾跟清單裡的一項相同" "失敗  nested/scripts/verify.test.sh：版本庫裡有這個自我測試，但沒列進"
+ran nested/scripts/verify.test.sh && bad "沒列進清單的測試不該被執行" || good
+
 # 已刪除的豁免只看 git 自己說的「已刪除」：中文與引號的路徑也要認得。
 fresh; stub tools/已刪.test.sh 0 "會被刪掉"; stub 'tools/c"d.test.sh' 0 "會被刪掉"; git add -A; rm tools/已刪.test.sh 'tools/c"d.test.sh'
 run_full
@@ -190,10 +199,17 @@ fresh
 run_full TMPDIR="$tmp/不存在的暫存位置"
 expect fail "建不出暫存資料夾" "無法建立暫存資料夾"
 
-# 呼叫者匯出了同名的 env 函式：verify-full.sh 用的是真的 env，不是被蓋掉的函式。
+# 呼叫者匯出了名為 env 的函式：verify-full.sh 寫的是 command env，不會被它蓋掉。只涵蓋 env 這一個名字。
 fresh; run_full_hijacked
-expect pass "呼叫者匯出了 env 函式，其餘情況都正常"
-expect_equal "被蓋掉的 env 函式不該被呼叫" "" "$(cat "$hijack_log")"
+expect pass "呼叫者匯出了名為 env 的函式，其餘情況都正常"
+expect_equal "名為 env 的函式不該被呼叫" "" "$(cat "$hijack_log")"
+
+# 環境裡匯出了 CDPATH：用相對路徑執行時，cd 不能因此跑到別的資料夾（那裡有同名的 scripts/）。
+fresh; mkdir -p "$tmp/bait/scripts"
+out=$(cd "$repo" && env CDPATH="$tmp/bait" bash scripts/verify-full.sh 2>&1); code=$?
+expect pass "環境裡匯出了 CDPATH，用相對路徑執行" "通過  基線檢查 scripts/verify.sh"
+expect_equal "CDPATH 不影響最後一行" "完整檢查：${STEPS} 個步驟全部通過" "$(last_line)"
+rm -rf "$tmp/bait"
 
 # ---------------------------------------------------------------- 環境變數
 # 呼叫者的環境裡有略過檢查的、改掉要測的版本的、指向別處的變數：一個都不能傳進任何一步。

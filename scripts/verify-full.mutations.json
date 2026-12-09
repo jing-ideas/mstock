@@ -208,7 +208,7 @@
       "name": "不在版本庫根目錄執行",
       "replace": [
         [
-          "cd \"$(dirname \"$0\")/..\" || exit 1\n",
+          "CDPATH= cd -- \"$(dirname -- \"$0\")/..\" || exit 1\n",
           ""
         ]
       ]
@@ -307,6 +307,24 @@
         [
           "clean_env() { command env -i",
           "clean_env() { env -i"
+        ]
+      ]
+    },
+    {
+      "name": "環境裡的 CDPATH 讓 cd 跑到別的資料夾",
+      "replace": [
+        [
+          "CDPATH= cd -- \"$(dirname -- \"$0\")/..\"",
+          "cd -- \"$(dirname -- \"$0\")/..\""
+        ]
+      ]
+    },
+    {
+      "name": "清單比對改成只比對結尾",
+      "replace": [
+        [
+          "[ \"$t\" != \"$f\" ] || known=yes",
+          "case \"$f\" in *\"$t\") known=yes ;; esac"
         ]
       ]
     }

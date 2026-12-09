@@ -4,7 +4,7 @@
 # 失敗的情境一律檢查理由的文字，不只看結束碼。
 set -u
 
-here=$(cd "$(dirname "$0")/.." && pwd)
+here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/e2e-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 pass=0; failed=0
@@ -159,6 +159,64 @@ expect pass "資料夾用相對路徑給" "通過  rel.sh"
 rm -rf "$tmp/repo/tests/e2e"
 out=$(cd "$tmp/elsewhere" && TMPDIR="$scratch" bash "$tmp/repo/scripts/e2e.sh" 2>&1 </dev/null); code=$?
 expect fail "預設資料夾不存在" "找不到 e2e 案例資料夾" "tests/e2e"
+
+# ---------------------------------------------------------------- 檔名的特殊寫法
+# 案例的檔名含換行：不能被拆成兩筆。拆開的話，後半段（probe.sh）會變成去執行版本庫根目錄裡的 probe.sh。
+rm -rf "$tmp/repo2" "$tmp/cases-nl"; mkdir -p "$tmp/repo2/scripts" "$tmp/cases-nl"
+cp "$here/scripts/e2e.sh" "$tmp/repo2/scripts/e2e.sh"
+probe_marker="$tmp/probe-ran.txt"; rm -f "$probe_marker"
+printf 'echo 被執行了 > "%s"\n' "$probe_marker" > "$tmp/repo2/probe.sh"
+nl=$'\n'; esc=$'\033'
+echo 'exit 0' > "$tmp/cases-nl/ok${nl}probe.sh"
+echo 'exit 0' > "$tmp/cases-nl/c${esc}[31mol.sh"
+out=$(TMPDIR="$scratch" bash "$tmp/repo2/scripts/e2e.sh" "$tmp/cases-nl" 2>&1 </dev/null); code=$?
+expect pass "檔名含換行與跳脫碼的案例" "通過  ok?probe.sh" "通過  c?[31mol.sh"
+expect_equal "含換行的檔名算一個案例，總共兩個" "e2e：2 個案例全部通過" "$(last_line)"
+[ ! -e "$probe_marker" ] && good || bad "檔名含換行時，後半段被當成另一個案例，去執行了版本庫根目錄裡的 probe.sh"
+if printf '%s' "$out" | LC_ALL=C grep -q "$esc"; then bad "案例名稱裡的跳脫碼被原樣印出來"; else good; fi
+
+# *.sh 不是一般檔案（符號連結、壞掉的符號連結、資料夾）：不能被安靜地漏掉，要失敗並說明。
+fresh; add ok.sh 'exit 0'
+ln -s ok.sh "$cases/link.sh"; ln -s nowhere "$cases/broken.sh"; mkdir "$cases/dir.sh"
+run_e2e "$cases"
+expect fail "案例資料夾裡有不是一般檔案的 *.sh" "通過  ok.sh" "失敗  link.sh：不是一般檔案" "失敗  broken.sh：不是一般檔案" "失敗  dir.sh：不是一般檔案"
+expect_equal "不是一般檔案的 *.sh 算進失敗數" "e2e：4 個案例中有 3 個失敗" "$(last_line)"
+
+# 列檔案或排序的工具出錯：案例會變少，不能當成「只有這幾個」。
+mkdir -p "$tmp/failbin"
+printf '#!/bin/sh\necho "模擬的 find 錯誤" >&2\nexit 1\n' > "$tmp/failbin/find"
+printf '#!/bin/sh\necho "模擬的 sort 錯誤" >&2\nexit 1\n' > "$tmp/failbin/sort"
+chmod +x "$tmp/failbin/find" "$tmp/failbin/sort"
+fresh; add ok.sh 'exit 0'
+mkdir -p "$tmp/findbin" "$tmp/sortbin"; cp "$tmp/failbin/find" "$tmp/findbin/find"; cp "$tmp/failbin/sort" "$tmp/sortbin/sort"
+out=$(PATH="$tmp/findbin:$PATH" TMPDIR="$scratch" bash "$here/scripts/e2e.sh" "$cases" 2>&1 </dev/null); code=$?
+expect fail "find 出錯" "列不出案例資料夾裡的檔案" "模擬的 find 錯誤"
+expect_absent "find 出錯時不跑任何案例" "通過"
+out=$(PATH="$tmp/sortbin:$PATH" TMPDIR="$scratch" bash "$here/scripts/e2e.sh" "$cases" 2>&1 </dev/null); code=$?
+expect fail "sort 出錯" "案例排序失敗" "模擬的 sort 錯誤"
+expect_absent "sort 出錯時不跑任何案例" "通過"
+expect_equal "出錯結束後 e2e.sh 不留下暫存檔" "" "$(ls -A "$scratch")"
+
+# 資料夾名稱以 - 開頭：cd 要用 --，不然被當成選項。
+fresh; mkdir -p "$tmp/-dash"; echo 'exit 0' > "$tmp/-dash/d.sh"
+out=$(cd "$tmp" && TMPDIR="$scratch" bash "$here/scripts/e2e.sh" -dash 2>&1 </dev/null); code=$?
+expect pass "案例資料夾的名稱以 - 開頭" "通過  d.sh"
+
+# 環境裡匯出了 CDPATH：相對路徑的 cd 不能因此跑到別的資料夾。
+rm -rf "$tmp/bait" "$tmp/repo3"
+mkdir -p "$tmp/bait/scripts" "$tmp/bait/tests/e2e" "$tmp/bait/cases" "$tmp/repo3/scripts" "$tmp/repo3/tests/e2e"
+echo 'echo bait-default > "$E2E_TEST_RECORD"' > "$tmp/bait/tests/e2e/bait-case.sh"
+echo 'echo bait-relative > "$E2E_TEST_RECORD"' > "$tmp/bait/cases/bait-rel.sh"
+cp "$here/scripts/e2e.sh" "$tmp/repo3/scripts/e2e.sh"
+echo 'pwd -P > "$E2E_TEST_RECORD"' > "$tmp/repo3/tests/e2e/default-case.sh"
+out=$(cd "$tmp/repo3" && CDPATH="$tmp/bait" TMPDIR="$scratch" bash scripts/e2e.sh 2>&1 </dev/null); code=$?
+expect pass "CDPATH 指到別處時，用相對路徑執行 e2e.sh 仍然找到自己的版本庫" "通過  default-case.sh"
+expect_absent "CDPATH 沒有把案例換成別處的" "bait-case.sh"
+expect_equal "預設案例在自己的版本庫執行" "$(cd "$tmp/repo3" && pwd -P)" "$(cat "$record")"
+fresh; add rel.sh 'exit 0'
+out=$(cd "$tmp" && CDPATH="$tmp/bait" TMPDIR="$scratch" bash "$here/scripts/e2e.sh" cases 2>&1 </dev/null); code=$?
+expect pass "CDPATH 指到別處時，相對路徑的案例資料夾仍是目前資料夾底下的" "通過  rel.sh"
+expect_absent "CDPATH 沒有把案例資料夾換成別處的" "bait-rel.sh"
 
 printf 'e2e.sh 自我測試：%d 項通過，%d 項不符\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

@@ -51,8 +51,8 @@
       "name": "子資料夾裡的 *.sh 也當成案例",
       "replace": [
         [
-          "find \"$dir\" -maxdepth 1 -type f",
-          "find \"$dir\" -type f"
+          "-maxdepth 1 -name",
+          "-name"
         ]
       ]
     },
@@ -60,8 +60,8 @@
       "name": "不排序",
       "replace": [
         [
-          "| LC_ALL=C sort)",
-          ")"
+          "LC_ALL=C sort -z <\"$work/found\"",
+          "cat <\"$work/found\""
         ]
       ]
     },
@@ -69,8 +69,8 @@
       "name": "排序隨使用者的語系",
       "replace": [
         [
-          "| LC_ALL=C sort)",
-          "| sort)"
+          "LC_ALL=C sort -z",
+          "sort -z"
         ]
       ]
     },
@@ -87,7 +87,7 @@
       "name": "資料夾給相對路徑時不轉成絕對路徑",
       "replace": [
         [
-          "dir=$(cd \"$dir\" && pwd -P) || exit 1\n",
+          "dir=$(CDPATH= cd -- \"$dir\" && pwd -P) || exit 1\n",
           ""
         ]
       ]
@@ -248,8 +248,97 @@
       "name": "案例資料夾不取實體路徑",
       "replace": [
         [
-          "dir=$(cd \"$dir\" && pwd -P) || exit 1",
-          "dir=$(cd \"$dir\" && pwd) || exit 1"
+          "dir=$(CDPATH= cd -- \"$dir\" && pwd -P) || exit 1",
+          "dir=$(CDPATH= cd -- \"$dir\" && pwd) || exit 1"
+        ]
+      ]
+    },
+    {
+      "name": "列案例的 find 出錯時當成沒事",
+      "replace": [
+        [
+          "if ! find \"$dir\"",
+          "if ! { find \"$dir\""
+        ],
+        [
+          "-print0 >\"$work/found\" 2>\"$work/err\"; then",
+          "-print0 >\"$work/found\" 2>\"$work/err\"; true; }; then"
+        ]
+      ]
+    },
+    {
+      "name": "排序的 sort 出錯時當成沒事",
+      "replace": [
+        [
+          "if ! LC_ALL=C sort -z",
+          "if ! { LC_ALL=C sort -z"
+        ],
+        [
+          ">\"$work/sorted\" 2>\"$work/err\"; then",
+          ">\"$work/sorted\" 2>\"$work/err\"; true; }; then"
+        ]
+      ]
+    },
+    {
+      "name": "案例清單改回一行一行讀",
+      "replace": [
+        [
+          "while IFS= read -r -d '' f; do cases+=(\"$f\"); done < \"$work/sorted\"",
+          "while IFS= read -r f; do cases+=(\"$f\"); done < <(tr '\\0' '\\n' < \"$work/sorted\")"
+        ]
+      ]
+    },
+    {
+      "name": "不是一般檔案的 *.sh 被安靜地漏掉",
+      "replace": [
+        [
+          "  if [ -L \"$f\" ] || [ ! -f \"$f\" ]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "符號連結當成一般檔案",
+      "replace": [
+        [
+          "[ -L \"$f\" ] || [ ! -f \"$f\" ]",
+          "[ ! -f \"$f\" ]"
+        ]
+      ]
+    },
+    {
+      "name": "案例資料夾的 cd 不加 --",
+      "replace": [
+        [
+          "dir=$(CDPATH= cd -- \"$dir\" && pwd -P) || exit 1",
+          "dir=$(CDPATH= cd \"$dir\" && pwd -P) || exit 1"
+        ]
+      ]
+    },
+    {
+      "name": "環境裡的 CDPATH 讓版本庫根目錄跑到別處",
+      "replace": [
+        [
+          "root=$(CDPATH= cd -- ",
+          "root=$(cd -- "
+        ]
+      ]
+    },
+    {
+      "name": "環境裡的 CDPATH 讓案例資料夾跑到別處",
+      "replace": [
+        [
+          "dir=$(CDPATH= cd -- \"$dir\"",
+          "dir=$(cd -- \"$dir\""
+        ]
+      ]
+    },
+    {
+      "name": "案例名稱裡的控制字元原樣印出",
+      "replace": [
+        [
+          "  name=${name//[[:cntrl:]]/?}   # 名稱只用來顯示：控制字元換成問號，免得弄亂輸出\n",
+          ""
         ]
       ]
     }

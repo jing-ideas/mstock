@@ -12,9 +12,11 @@
 # 蓋章時的檢查不能被呼叫者的環境悄悄削弱：例如 VERIFY_SKIP_GATE_TEST=1 會略過關卡自我測試、
 # SHOT_TEST_SKIP_STREAMLIT=1 會略過 Streamlit 的情境、SHOT_TEST_UV_ARGS 會換掉要測的套件版本。
 # 做法是預設全部擋下、只放行明列的，不是列舉要清掉哪些變數（列不完）。
+# 這只防不小心：故意匯出殼層函式或設定 BASH_ENV 的呼叫者擋不住（見下面 clean_env 的說明）。
 # 某一步的輸出裡只要有含「略過」的行，就算這一步通過也會印出來，讓蓋章時看得到有什麼被略過。
 set -u
-cd "$(dirname "$0")/.." || exit 1
+# CDPATH= ：環境裡匯出了 CDPATH 時，相對路徑的 cd 會跑到別的資料夾，還會把路徑印出來。
+CDPATH= cd -- "$(dirname -- "$0")/.." || exit 1
 
 # 審查機制的自我測試。新增 *.test.sh 時要加進這裡，沒列到的會讓這支腳本失敗（見下面的比對）。
 SELF_TESTS=(
@@ -48,7 +50,10 @@ fail=0
 steps=0
 
 # 在清空的環境裡執行指令。（空陣列在 bash 3.2 加 set -u 會出錯，所以用 ${陣列[@]+…} 的寫法。）
-# 用 command env：呼叫者匯出的同名殼層函式（export -f env）蓋不掉它。
+# 清空環境只防「不小心」帶進來的變數（例如手滑匯出了 VERIFY_SKIP_GATE_TEST=1），不防「故意」的：
+# 呼叫者可以匯出名為 command、exit、grep 之類的殼層函式，或設定 BASH_ENV，改變這支腳本自己的行為，
+# 這裡擋不住。要擋這種情況，得在關卡啟動這支腳本的地方處理；這裡不再逐一列舉。
+# 下面寫 command env 只是順手讓一個名為 env 的函式蓋不掉它，這不是防護。
 clean_env() { command env -i ${env_args[@]+"${env_args[@]}"} "$@"; }
 
 # 執行一步：run_step <名稱> <失敗時顯示輸出的最後幾行（0 是全部）> <指令…>
