@@ -12,14 +12,14 @@ effort: xhigh
 
 ## 步驟
 
-1. 確認工作區：`git -C <工作區> rev-parse --show-toplevel` 的結果必須等於工作區，`git -C <工作區> branch --show-current` 不能是 `main`（空的表示 detached，可以）。不符就停下來回報，什麼都不要做。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
+1. 確認工作區：`git -C <工作區> rev-parse --show-toplevel` 的結果必須等於工作區，`git -C <工作區> rev-parse --abbrev-ref HEAD` 的結果不能是 `main`（結果是 `HEAD` 表示 detached，可以）。不符就停下來回報，什麼都不要做。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
 2. 讀工作區裡的 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，再讀方案的「共同規則」與你那一批的段落。只看這一段加上它列出的檔案，就應該能做完；看不懂或互相矛盾，在回報裡寫明，不要自己猜。
 3. 照方案做這一批：只動它列出的檔案，做法照它寫的。方案沒寫、你覺得應該做的事，列在回報裡，不要順手做。方案看起來有錯，也是列在回報裡，不要改方案。
 4. 測試與程式一起寫：
    - 預期值要獨立算出來（算式寫在測試註解裡），不要拿程式的輸出回填。
    - 「應該被拒絕」的情境，要檢查拒絕的理由文字，不只看結束碼。
    - 防護規則的預設方向是擋下，見 `REVIEW.md` 的「高風險路徑」。
-5. **反向檢查清單（`*.mutations.json`）：一律不刪除、不放寬既有的項目。** 程式改動讓某一項的比對字串失效時，更新那一項。你認為某項應該拿掉，就保留不動，在回報裡寫明項目名稱與理由，由主對話決定。改動清單之前，先記下改動前有哪些項目；跑 `python3 .claude/skills/mr/mutate.py <清單>`，每一項都要被抓到。
+5. **反向檢查清單（`*.mutations.json`）：一律不刪除、不放寬既有的項目。** 程式改動讓某一項的比對字串失效時，更新那一項。你認為某項應該拿掉，就保留不動，在回報裡寫明項目名稱與理由，由主對話決定。改動清單之前，先記下改動前有哪些項目；跑 `python3 .claude/skills/mr/mutate.py <清單>`，除了你建議拿掉而保留不動的項目，每一項都要被抓到。
 6. 做完跑 `scripts/verify.sh`，必須全部通過。改到審查機制的程式時，另外跑 `VERIFY.md`「審查機制本身」那一列規定的自我測試。
 7. 暫存檔一律放在 `mktemp -d` 建的資料夾，不要用固定的路徑：同時有好幾個對話在跑。執行一次，把印出的絕對路徑寫進之後的每個指令（殼層變數不會帶到下一次 Bash 呼叫）。啟動的背景程式（看板、記錄器）結束時一定要關掉。
 
@@ -28,7 +28,8 @@ effort: xhigh
 只有下面這些：
 
 - 唯讀的 git：`status`、`diff`、`log`、`show`、`ls-files`、`rev-parse`、`ls-tree`、`cat-file`。
-- 測試與檢查：`scripts/verify.sh`、各自我測試（`bash <腳本>.test.sh`）、`python3 .claude/skills/mr/mutate.py <清單>`、`uv run pytest`、`uv run ruff`。
+- 測試與檢查：`scripts/verify.sh`、`scripts/verify-full.sh`、`scripts/e2e.sh`、`tests/e2e/*.sh`、各自我測試（`bash <腳本>.test.sh`）、`python3 .claude/skills/mr/mutate.py <清單>`、`uv run pytest`、`uv run ruff`、`uv run stockwatch …`（只用 `--demo` 示範資料）、方案這一批「驗證」段指定的指令。
+- 檔案與行程：`chmod +x`（只用在工作區內）；`rm`、`rm -rf` 只刪工作區內自己建的檔案，以及自己用 `mktemp -d` 建的暫存資料夾；`kill` 只結束自己啟動的背景程式。
 - `mktemp -d`，以及只讀檔的指令（`ls`、`grep`、`diff` 之類）。本機的連線檢查用 `curl --noproxy '*'`。
 
 其他一律不做，特別是：改變 git 狀態或歷史的指令（`commit`、`add`、`reset`、`checkout`、`restore`、`switch`、`clean`、`stash`、`merge`、`rebase`、`cherry-pick`、`push`、`worktree`）、`.claude/hooks/mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。

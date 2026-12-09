@@ -96,7 +96,7 @@
 - `.env` 只在主資料夾，worktree 沒有。worktree 裡一律用示範資料與 `fake` 資料源；需要真實資料的驗證，列進 MR 說明的「需要你親自看或驗證的」，由使用者在主資料夾做。
 - 兩個 worktree 的看板可以同時開：`stockwatch dashboard` 沒指定 `--port` 時，Streamlit 從 8501 開始自動找空的連接埠，網址以終端機印出的為準。驗收腳本裡要先知道網址時，用 `serve_free_port` 取得連接埠再加 `--port`（`scripts/demo-dashboard.sh` 就是這樣做）。
 - 每個 worktree 有自己的 `.venv`（`wtp add` 建好後由 `.wtp.yml` 執行 `uv sync`）。新建的 `.venv` 第一次載入套件很慢（實測約 27 秒，macOS 要先檢查剛寫入的檔案），啟動看板之前先在前景載入一次，`tests/e2e/dashboard-demo.sh` 已經這樣做。
-- 反向檢查的暫存位置依版本庫的路徑區分，兩個 worktree 可以同時跑；暫存位置一律用 `mktemp -d`，用法見各子代理的定義。
+- 反向檢查的暫存位置依版本庫的路徑區分，兩個 worktree 可以同時跑；子代理的暫存位置一律用 `mktemp -d`，用法見各子代理的定義（`mutate.py` 的暫存位置是固定的，不用 `mktemp`）。
 
 ## 依變更範圍的配方
 
@@ -115,7 +115,7 @@
 | 設定檔驗證 | 寫錯的設定檔會得到中文錯誤訊息，並指出位置 | 指令輸出 |
 | 相依套件 | 說明為什麼需要；確認維護狀況與授權。升級 Streamlit 時，用專案的版本重跑截圖工具的測試：`SHOT_TEST_UV_ARGS="--project ." bash .claude/skills/mr/shot.test.sh` | 寫在 MR 說明；測試輸出 |
 | 看板與指令的程式（反向檢查） | 高風險的程式（金額、指標、規則、對外連線）要做反向檢查。沒有反向檢查清單時，可以就地改壞再跑 `pytest`，但要避開兩個坑：先全部提交，改壞的檔案用執行前存下的內容還原，不要用 `git checkout` 還原（會蓋掉還沒提交的修改）；每次跑測試都設定全新、空的 `PYTHONPYCACHEPREFIX`（改壞前後檔案大小相同又在同一秒內寫入時，Python 會沿用舊的編譯結果）。驗收腳本的檢查也要有鑑別力：在 git worktree 副本裡改壞，跑完整的驗收腳本，確認它失敗；會等待的步驟要設時限，否則程式卡住時驗收腳本會一直等而不是失敗 | 每一處改壞是被哪個測試或檢查抓到的 |
-| 審查機制本身 | `scripts/verify.sh` 全過（含 `mr-gate.test.sh`）；改了哪支腳本，就跑它旁邊同名的 `*.test.sh`（`serve.sh` 也被 `shot.test.sh` 用到，兩個都跑）；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項（一項只弄壞一處；測試與清單的名單見上面「蓋章時跑的完整檢查」），並用 `python3 .claude/skills/mr/mutate.py` 跑過，不刪除、不放寬既有的項目。這些自我測試蓋章時由 `scripts/verify-full.sh` 執行，反向檢查清單不會自動跑。改了說明文件（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、技能與子代理的說明）要逐一核對：文件裡提到的每個檔案、指令、子代理都存在。改了 `.claude/agents/` 的定義，要在啟動時請它先回報自己的模型與工具，確認是新版（新定義不一定立刻生效，見 `docs/review/log.md` 待辦） | 指令輸出；子代理的回報 |
+| 審查機制本身 | `scripts/verify.sh` 全過（含 `mr-gate.test.sh`）；改了哪支腳本，就跑它旁邊同名的 `*.test.sh`（`serve.sh` 也被 `shot.test.sh` 用到，兩個都跑）；旁邊沒有同名測試的（`scripts/demo-dashboard.sh`、`tests/e2e/`、`.claude/settings.json`、`.claude/mr.conf`、`.wtp.yml` 等），跑 `scripts/verify-full.sh`；新增的規則要有對應情境，被拒絕的情境要檢查拒絕的理由；在對應的反向檢查清單加一項（一項只弄壞一處；測試與清單的名單見上面「蓋章時跑的完整檢查」），並用 `python3 .claude/skills/mr/mutate.py` 跑過，不刪除、不放寬既有的項目。這些自我測試蓋章時由 `scripts/verify-full.sh` 執行，反向檢查清單不會自動跑。改了說明文件（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、技能與子代理的說明）要逐一核對：文件裡提到的每個檔案、指令、子代理都存在。改了 `.claude/agents/` 的定義，要在啟動時請它先回報自己的模型與工具，確認是新版（新定義不一定立刻生效，見 `docs/review/log.md` 待辦） | 指令輸出；子代理的回報 |
 
 ## 需要使用者親自驗證的事
 

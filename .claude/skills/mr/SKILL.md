@@ -47,15 +47,15 @@ argument-hint: "[start <任務說明> | finish]"
    wtp add -b <類型>/<名稱> main         # 類型用 feat、fix、refactor、docs、chore
    ```
 
-   接著把下面這行交給使用者，在新的終端機執行（先把 `<主資料夾>` 換成實際路徑。`wtp cd` 失敗時整行就停下，不會在原地啟動 claude），並把使用者的原話帶過去，新的對話從第 2 步接手：
+   接著把下面這行交給使用者，在新的終端機執行（先把 `<主資料夾>` 換成實際路徑），並把使用者的原話帶過去，新的對話從第 2 步接手。用 `command wtp`，因為裝了 wtp 的殼層設定之後，`wtp` 是殼層函式，放在 `$(…)` 裡什麼都不印、結束碼還是 0。名稱打錯、沒印出路徑、或印出的就是主資料夾本身，整行都會停下，不會在原地啟動 claude：
 
    ```bash
-   cd <主資料夾> && d=$(wtp cd <類型>/<名稱>) && cd "$d" && claude
+   cd <主資料夾> && d=$(command wtp cd <類型>/<名稱>) && [ -n "$d" ] && [ "$d" != "$PWD" ] && cd "$d" && claude
    ```
 
    worktree 沒有 `.env`，一律用示範資料開發。已經在 worktree 裡時不要 `git switch main`：main 已在主資料夾檢出，git 不允許。在 worktree 的對話裡，git 指令直接在自己的資料夾執行；`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、推送、開 PR，關卡一律要求使用者確認。
 
-2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。提示檔與輸出檔都要放進專用資料夾，放在其他位置會被 `consult-agy.sh` 拒絕。先執行一次取得它的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
+2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。提示檔（`review` 的補充說明檔也是）一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
 
    ```bash
    .claude/skills/mr/consult-agy.sh prompt-dir
@@ -98,17 +98,17 @@ argument-hint: "[start <任務說明> | finish]"
 3. **審查。** 範圍是 `<起點>..HEAD`。審查前所有變更（含證據）都要已提交，沒有例外。起點：第一批是草稿提交（方案、MR 說明、驗收腳本初稿）之前的那個提交，草稿也要被審；之後每批是前一批最後的提交。依檔位啟動 `REVIEW.md`「檔位與審查者」一節列的審查者（含表格下面的加跑條件），能同時的就同時：
    - `code-review xhigh <範圍>`：用 Skill 工具呼叫。
    - `security-review`：用 Skill 工具呼叫。它拿 `origin/HEAD` 比對整條分支，前面批次已有結論的發現不再重提。`origin/HEAD` 不存在時它會直接報錯：有遠端就執行一次 `git remote set-head origin -a`（所有 worktree 共用，不要刪）；還沒有遠端就暫時建立 `git symbolic-ref refs/remotes/origin/HEAD refs/heads/<主分支>`，審查完用 `git symbolic-ref --delete refs/remotes/origin/HEAD` 移除。
-   - `consult-agy.sh review <起點> <輸出檔> [補充說明檔]`：補充說明檔放這一批的方案段落，與輸出檔一樣放進 `<prompt-dir>`（取得方式見階段 A 第 2 步）。約 12–19 分鐘，一律用 `run_in_background`，等完成通知，不要輪詢。失敗的處理同階段 A 第 2 步。它審的是 `<起點>..HEAD`，HEAD 要停在這一批的最後一個提交，否則下一批的提交也會混進來。所以在提交下一批之前先送審；來不及的話，在臨時的 detached worktree 裡執行：`git worktree add --detach <臨時路徑> <這批最後的提交>`，到那個資料夾裡執行 `consult-agy.sh review …`，用完 `git worktree remove --force <臨時路徑>`。`<臨時路徑>` 是 wtp 放 worktree 的資料夾（`.wtp.yml` 的 `base_dir`）底下一個新的資料夾（絕對路徑），名字用 `<slug>-b<批號>-review`。
-   - `verification-auditor`：用 Agent 工具啟動，進批次模式。交給它提交範圍、這一批的驗收項（方案裡這一批的段落）、MR 說明的路徑與你判的檔位，其餘讓它自己讀；它只核對這一批，也會自己判一次檔位，判得比你高就照高的做（deep 時做反向檢查）。它的反向檢查在暫存副本裡做，回來後仍執行一次 `git status --porcelain` 確認是空的；不是空的就先看清楚多了什麼。
-   - `quick-reviewer`：它沒有 Bash，要先在一次呼叫裡把兩個檔案存好，再把印出的資料夾路徑與兩個檔名交給它：
+   - `consult-agy.sh review <起點> <輸出檔> [補充說明檔]`：補充說明檔放這一批的方案段落，一定要放進 `<prompt-dir>`，輸出檔也放那裡（取得方式與理由見階段 A 第 2 步）。約 12–19 分鐘，一律用 `run_in_background`，等完成通知，不要輪詢。失敗的處理同階段 A 第 2 步。它審的是 `<起點>..HEAD`，HEAD 要停在這一批的最後一個提交，否則下一批的提交也會混進來。所以在提交下一批之前先送審；來不及的話，在臨時的 detached worktree 裡執行：`git worktree add --detach <臨時路徑> <這批最後的提交>`，到那個資料夾裡執行 `consult-agy.sh review …`，用完 `git worktree remove --force <臨時路徑>`。`<臨時路徑>` 是 wtp 放 worktree 的資料夾（`.wtp.yml` 的 `base_dir`，相對於主資料夾）底下一個新資料夾的絕對路徑，名字用 `<slug>-b<批號>-review`。
+   - `verification-auditor`：用 Agent 工具啟動，進批次模式。交給它提交範圍、這一批的驗收項（方案裡這一批的段落）、MR 說明的路徑與你判的檔位，其餘讓它自己讀；它只核對這一批。它會自己用檔案清單加差異內容判一次檔位（deep 時做反向檢查），回報「檔位判低」或「該加跑 `security-review`」是「重要」發現：你就補跑缺的審查者，再繼續。它的反向檢查在暫存副本裡做，回來後仍執行一次 `git status --porcelain` 確認是空的；不是空的就先看清楚多了什麼。
+   - `quick-reviewer`：它沒有 Bash，要先在一次呼叫裡把兩個檔案存好，再把印出的資料夾路徑與兩個檔名交給它（主分支的 `REVIEW.md` 還沒有檔位表時，例如建立檔位表的這個 MR 本身，第二個檔案改存工作區的 `REVIEW.md`，並告訴它）：
 
      ```bash
      d=$(mktemp -d) && git diff <起點>..HEAD > "$d/review.diff" && git show origin/main:REVIEW.md > "$d/REVIEW.main.md" && echo "$d"
      ```
 
    並行（選用，預設照順序做）：下一批與正在審查的批次不碰同一個檔案時，可以同時實作。
-   - 建一個不帶分支的臨時 worktree：`git worktree add --detach <臨時路徑> HEAD`（路徑的取法同上，名字用 `<slug>-b<批號>`），把這個絕對路徑當成工作區交給 `batch-implementer`。
-   - 等功能分支上正在審查的那一批，審查與修正都提交完，才把臨時 worktree 的改動帶回來。在功能 worktree 執行下面這行，用 `git diff --cached --stat` 確認差異後，在功能 worktree 提交：
+   - 建一個不帶分支的臨時 worktree：`git worktree add --detach <臨時路徑> HEAD`（`<臨時路徑>` 的取法同上，名字用 `<slug>-b<批號>`）。再執行 `(cd <臨時路徑> && uv sync --frozen --quiet)` 裝好它自己的 `.venv`（這是 `.wtp.yml` 的 `post_create`，直接用 `git worktree add` 不會執行；其他專案照那裡寫的）。然後把這個絕對路徑當成工作區交給 `batch-implementer`。
+   - 等功能分支上正在審查的那一批，審查與修正都提交完，才把臨時 worktree 的改動帶回來。在功能 worktree 執行下面這行，再比照階段 B 第 1 步：用 `git diff --cached --stat` 確認差異、重跑 `scripts/verify.sh`、對照方案、比對 `*.mutations.json` 的項目名稱，都沒問題才在功能 worktree 提交：
 
      ```bash
      git -C <臨時路徑> add -A && git -C <臨時路徑> diff --cached --binary | git apply --index
@@ -116,7 +116,7 @@ argument-hint: "[start <任務說明> | finish]"
 
    - 用完 `git worktree remove --force <臨時路徑>`。修正也可以這樣做。
 
-4. **處理發現。** 審查者的發現先去重、歸類，再一次交給 `batch-implementer`，不要每個審查者回來就送一次。每個發現都要有結論，當場寫進 MR 說明的「自審結果」與「批次」表的審查結果：
+4. **處理發現。** 審查者的發現先去重、歸類，再一次交給 `batch-implementer`，不要每個審查者回來就送一次。每個發現都要有結論，當場寫進 MR 說明的「自審結果」，並填上「批次」表的審查結果與「驗證審查員核對通過的提交」：
 
    | 處置 | 意思 |
    | --- | --- |
@@ -136,12 +136,18 @@ argument-hint: "[start <任務說明> | finish]"
 
 順序是：先把所有會改動檔案的事做完，再取得證據，再做最終審查。程式一有改動，證據就過時了。
 
-1. **同步 main。** 單獨執行 `git fetch origin`，再單獨執行 `git merge origin/main`（不 rebase，推送時才不需要強制推送）。有衝突先解，解完跑 `scripts/verify.sh`。有衝突，或合併進來的改動碰到任何一批改過的檔案，就把合併提交（與之後的變更）當成一個小批次，用相關批次裡最高的檔位審查一次。合併前先用 `git rev-parse HEAD` 記下目前的提交（下面寫 `<合併前>`），兩份清單有重疊的檔案就算碰到：
-   - 這個 MR 改的：`git diff --name-only origin/main...<合併前>`
-   - main 這段期間改的：`git diff --name-only <合併前>...origin/main`
+1. **同步 main。** 依序做，每個指令單獨執行（不要用 `&&` 串起來）：
+   1. `git rev-parse HEAD`：記下輸出，下面叫 `<合併前>`。要在 fetch 之前記。事後才想起來也能補救：合併提交的第一個父提交 `<合併提交>^1` 就是合併前的提交。
+   2. `git fetch origin`
+   3. `git merge origin/main`（不 rebase，推送時才不需要強制推送）。有衝突先解，解完跑 `scripts/verify.sh`。
+   4. 看合併有沒有碰到這個 MR 改過的檔案，兩份清單有重疊的檔案就算碰到：
+      - 這個 MR 改的：`git diff --name-only origin/main...<合併前>`
+      - main 這段期間改的：`git diff --name-only <合併前>...origin/main`
+
+   有衝突，或有重疊，就把合併提交（與之後的變更）當成一個小批次，用相關批次裡最高的檔位審查一次。
 
 2. **補齊檢查。**
-   - 以實際的差異（`git diff --stat origin/main...HEAD`）對照 `REVIEW.md` 的高風險路徑與檔位表。哪一批的檔位判得太低，就補審：範圍是那一批，改用正確的檔位。
+   - 以實際的差異（`git diff --name-status origin/main...HEAD` 加上差異內容，只看檔名不夠）對照 `REVIEW.md` 的高風險路徑與檔位表，判法同 `verification-auditor.md` 的「檔位自己判斷」，判斷不了就當 deep。哪一批的檔位判得太低，就補審：範圍是那一批，改用正確的檔位。
    - 以後仍要成立的檢查收進測試：能用 pytest 跑的放 `tests/`；要啟動看板與瀏覽器的放 `tests/e2e/<案例>.sh`（介面見 `scripts/e2e.sh` 檔頭）。
    - **回饋到機制。** 同一類發現出現第二次，或這次的發現其實可以由機器擋下，就在源頭修：改基線檢查、加測試，或寫進 `REVIEW.md`、`VERIFY.md`、`CLAUDE.md`。判斷「出現第二次」：用 `docs/mr/*.md` 搜尋各 MR 說明的「自審結果」（每個 MR 的發現都寫在那裡），再對照 `docs/review/log.md` 的「反覆出現的問題」。這次寫的驗收積木若下次用得到，登記到 `VERIFY.md`。
    - 這一步的改動都當成小批次，提交後依檔位審查（照階段 B）。
@@ -153,7 +159,7 @@ argument-hint: "[start <任務說明> | finish]"
 
 4. **完成 MR 說明。** 填完所有章節，包含「批次」表的提交與審查結果。讀者不讀程式碼，所以先給他看成果，再講結構，最後講需要他決定的事。「這些檢查抓不到什麼」要誠實寫。高風險的變更，在「結構變化」用白話解釋碰到高風險路徑的那一段改了什麼、為什麼；對審查機制本身的修改列在「機制變更」。「自審結果」最後加一行審查統計（樣板裡有格式），它取代原本 `docs/review/log.md` 表格裡每個 MR 的那一列。既有問題記到 `docs/review/log.md` 的待辦（純紀錄，可以留到最後）。
 
-5. **最終審查。** 所有變更先提交，再用 Agent 工具啟動 `verification-auditor`，進最終模式：交給它 MR 說明的路徑，以及每一批在批次模式核對通過時的結束提交（MR 說明「批次」表的提交欄）。發現照階段 B 第 4 步處理，一樣最多三輪。最終審查之後 MR 說明又有改動，就請它重新核對改動的部分。
+5. **最終審查。** 所有變更先提交，再用 Agent 工具啟動 `verification-auditor`，進最終模式：交給它 MR 說明的路徑。它從「批次」表的「驗證審查員核對通過的提交」欄知道哪些批次可以不整批重做；沒有的批次，以及核對之後又改過 MR 說明、證據資料夾、`docs/review/log.md` 以外任何檔案的批次，它會整批重做。發現照階段 B 第 4 步處理，一樣最多三輪。最終審查之後 MR 說明又有改動，就請它重新核對改動的部分。
 
 6. **蓋章並提 MR。**
    1. 全部提交後執行 `.claude/hooks/mr-gate.sh mark`。它會檢查 MR 說明沒有留白、成果證據是在目前的程式上取得的，執行 `.claude/mr.conf` 設定的基線檢查（這個專案是 `scripts/verify-full.sh`，包含 e2e），然後為目前提交蓋章。之後只要有新提交，章就失效，需要審查新的差異後重新蓋。
@@ -176,8 +182,8 @@ argument-hint: "[start <任務說明> | finish]"
 
 ## 在新專案啟用
 
-1. 複製 `.claude/` 底下的技能、子代理、關卡腳本與設定，以及 `.wtp.yml`（`base_dir` 依專案改）、`scripts/e2e.sh`、`scripts/e2e.test.sh`、`scripts/verify-full.sh`、`scripts/verify-full.test.sh`、`scripts/verify.test.sh`。`scripts/verify-full.sh` 的 `SELF_TESTS` 清單要與實際有的檔案對得上，缺檔算失敗。需要安裝 `wtp` 與 `agy`。
-2. 建立 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md` 與一鍵基線檢查。`REVIEW.md` 一定要有「檔位與審查者」的檔位表，流程與審查者都依它判。可以先讀專案文件起草，再問使用者兩個問題：「在這個專案裡，最糟的失敗長什麼樣？」「做完一個功能，你會去哪裡看它？」
+1. 複製 `.claude/` 底下的技能、子代理、關卡腳本與設定，以及 `.wtp.yml`（`base_dir` 依專案改）、`scripts/e2e.sh`、`scripts/e2e.test.sh`、`scripts/verify-full.sh`、`scripts/verify-full.test.sh`。`scripts/verify-full.sh` 的 `SELF_TESTS` 清單要與實際有的檔案對得上，缺檔算失敗。需要安裝 `wtp` 與 `agy`。
+2. 建立 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，以及一鍵基線檢查 `scripts/verify.sh` 與它的自我測試 `scripts/verify.test.sh`（守衛檢查的路徑與規則是專案特有的，參考這個專案的版本改寫，不要直接複製）。`REVIEW.md` 一定要有「檔位與審查者」的檔位表，流程與審查者都依它判。可以先讀專案文件起草，再問使用者兩個問題：「在這個專案裡，最糟的失敗長什麼樣？」「做完一個功能，你會去哪裡看它？」
 3. 準備取得成果證據的積木（例如用示範資料啟動產品的指令），登記在 `VERIFY.md`。`tests/e2e/` 至少要有一個案例，沒有案例 `scripts/e2e.sh` 會失敗。
 4. `.claude/mr.conf`：`AGY_MODEL` 必填（沒設 `consult-agy.sh` 會失敗）。主分支名稱、MR 說明位置、基線指令若與預設不同也寫在這裡。哪些路徑的改動不會讓成果證據過時（`NEUTRAL_PATHS`）也在這裡明列，寧可少列。
 5. 執行 `.claude/hooks/mr-gate.test.sh` 確認關卡正常，再執行 `scripts/verify-full.sh`。

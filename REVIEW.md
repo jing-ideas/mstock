@@ -36,19 +36,20 @@
 
 **第一層（檔位 deep）**
 
-- `.env*`、金鑰的讀取、任何對外請求的主機設定
+預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md` 歸第二層，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。
+
+`src/`、`tests/` 裡也算第一層的：
+
+- `.env*`、金鑰的讀取、對外請求的主機設定（`providers/` 裡的連線設定）
 - `migrations/`，以及任何刪除或改寫既有資料的程式
 - `engine/metrics*`、`engine/rules*`、`portfolio/`：公式、規則與損益
 - 新增或升級相依套件
-- 審查機制與守門的檔案。預設整個範圍都算，不是只算列到的幾種：
-  - `.claude/` 底下的所有檔案。唯一的例外是只改 `.claude/skills/**/*.md`、`.claude/agents/*.md` 的正文（歸第二層）；它們開頭的 frontmatter 是設定（`tools`、`model`、`permissionMode` 等），改到就是第一層。
-  - `.mcp.json`、`pyproject.toml`、`.gitignore`、`.wtp.yml`
-  - `scripts/verify*`、`scripts/e2e*`、`scripts/demo-dashboard.sh`、`tests/e2e/`
-  - 任何 `conftest.py`、任何 `*.mutations.json`
+- 任何 `conftest.py`、`tests/e2e/`、任何 `*.mutations.json`
 
 **第二層（檔位至少 standard，不能用 quick）**
 
-- 工作流的說明文件：`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，以及 `.claude/skills/**/*.md`、`.claude/agents/*.md` 的正文
+- 工作流的說明文件：`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、`.claude/skills/**/*.md`、`.claude/agents/*.md`。
+- 這些檔案開頭的 frontmatter 只有 `name`、`description` 的文字改動算第二層；其他任何欄位（`tools`、`model`、`effort`、`permissionMode`、`hooks`、`allowed-tools` 等，含新增的欄位）改到就是第一層。
 
 審查機制裡的防護規則（關卡、基線檢查的守衛），預設方向必須是擋下或詢問，只放行明確認得的情況。下面三種寫法要回報為重要：
 
@@ -64,16 +65,15 @@
 | --- | --- | --- |
 | deep | 碰到第一層 | `code-review xhigh`（Opus）、`consult-agy.sh review`（Gemini）、`security-review`、`verification-auditor`（批次模式，含反向檢查） |
 | standard | 一般功能與修正；碰到第二層 | `code-review xhigh`（Opus）、`consult-agy.sh review`（Gemini）、`verification-auditor`（批次模式） |
-| quick | 這一批的每個檔案都在下面的放行清單上 | `quick-reviewer`（Sonnet，唯讀） |
+| quick | 這一批的每個檔案都在下面的放行清單上，而且沒有一個在第一、二層 | `quick-reviewer`（Sonnet，唯讀） |
 
-**quick 放行清單**：只有這些，不在清單上就不是 quick。審查者要逐檔對照。
+**quick 放行清單**：只有這些，不在清單上就不是 quick。審查者要逐檔對照，「不在第一、二層」與「在清單上」兩個條件都要成立。
 
 - 新增的單元測試（不含 `conftest.py`、`tests/e2e/`）
-- 程式碼的註解與 docstring
 - `docs/` 底下的說明文件（驗收腳本不算）
 - 工具產生的純格式調整（例如 `ruff format`）
 
-明確不放行：使用者看得到的畫面或報告文字、改名、修改或刪除既有的測試（測試可能被改鬆）。
+明確不放行：程式碼的註解與 docstring（`# noqa`、shebang、會顯示成 `--help` 的 docstring、把程式碼註解掉，都會改變行為）、使用者看得到的畫面或報告文字、改名、修改或刪除既有的測試（測試可能被改鬆）。
 
 任何檔位，只要碰到金鑰、對外請求、SQL 組字串、子行程、刪除檔案，就加跑 `security-review`。不要自動使用 `max` 或 `ultra` 等級。
 
