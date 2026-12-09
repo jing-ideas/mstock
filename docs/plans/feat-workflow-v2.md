@@ -13,7 +13,7 @@
 
 - 送給 Gemini 的內容是已提交的檔案，逐一從 git 取出提交裡存的原始內容，寫到暫存資料夾，在那裡讓它讀（原本用 `git archive`，審查後改掉，原因見批次 1 末尾）。Gemini 的工作資料夾裡只有進了 git 的檔案，`.env`、`data/` 不在那裡。它能不能讀工作資料夾以外的檔案，由 agy 自己的權限規則決定。實測三種位置：工作資料夾旁的暫存檔，被擋下；使用者真正的版本庫（在 agy 設定裡列為信任的資料夾），用絕對路徑讀，也被擋下；agy 自己安裝資料夾裡的說明檔，讀得到。比 Claude 原本的「檢查工作區乾淨才放行」更直接，也不受工作區狀態影響。
 - 包裝腳本分兩個子指令：`plan`（出方案）與 `review`（審一段提交範圍的差異）。
-- 技術方案另放 `docs/plans/<分支>.md`，MR 說明只放批次摘要，免得使用者被技術細節淹沒。方案也不能放進證據資料夾，關卡會把它當成多餘的檔案擋下。
+- 技術方案另放 `docs/plans/<slug>.md`，MR 說明只放批次摘要，免得使用者被技術細節淹沒。方案也不能放進證據資料夾，關卡會把它當成多餘的檔案擋下。
 - 兩處多個 worktree 同時跑會互撞的地方：`mutate.py` 的暫存位置只依檔案的相對路徑決定；驗證審查員的說明寫死了 `$TMPDIR/recheck` 與 `$TMPDIR/audit`。
 - worktree 裡不能 `git switch main`（main 已經在主資料夾檢出）。開工與合併後的步驟要改寫。
 - 驗收腳本實測兩個 worktree：各有自己的 `.venv`、都沒有 `.env`、兩個看板同時開在不同連接埠。
@@ -185,29 +185,25 @@ AGY_MODEL="gemini-4-neon-xhigh"
 
 `SKILL.md` 改成下面的流程，其餘既有的原則與細節（證據、關卡、處置分類、三輪上限、合併規則）保留：
 
-- **角色**：主對話（Opus 5.5）負責方案、拆批、檢查實作者的結果、處理發現、寫 MR 說明；`batch-implementer`（Sonnet 5.5 xhigh）負責每一批的實作；審查者見檔位表。
+- **角色**：主對話（Opus）負責方案、拆批、檢查實作者的結果、處理發現、寫 MR 說明；`batch-implementer`（Sonnet）負責每一批的實作；審查者見 `REVIEW.md` 的檔位表。`<slug>`（分支名把斜線換成連字號）在 `SKILL.md` 定義一次，方案與 MR 說明的路徑統一寫 `docs/plans/<slug>.md`、`docs/mr/<slug>.md`。
 - **A 開工**：
   - 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料；不在主資料夾寫程式。
-  - 開新功能：在主資料夾 `git pull --ff-only origin main`，`wtp add -b <類型>/<名稱> main`，再到新的終端機 `cd "$(wtp cd <類型>/<名稱>)" && claude`。一個 worktree 一個對話。
+  - 開新功能：在主資料夾 `git pull --ff-only origin main`，`wtp add -b <類型>/<名稱> main`，再到新的終端機 `cd <主資料夾> && d=$(wtp cd <類型>/<名稱>) && cd "$d" && claude`（`wtp cd` 失敗時整行停下，不會在原地啟動）。一個 worktree 一個對話。
   - 已經在 worktree 裡時，不要 `git switch main`（main 在主資料夾檢出，git 不允許）。
-  - **雙方案**：把使用者的原話加上要讀的檔案，寫成一份提示；Claude 寫自己的方案，同時用 `consult-agy.sh plan` 請 Gemini 出一份。Claude 先寫完自己的再讀 Gemini 的。合併寫進 `docs/plans/<分支>.md`（樣板 `plan-template.md`），含「兩份方案的取捨」。原始的兩份不進 git。
+  - **雙方案**：把使用者的原話加上要讀的檔案，寫成一份提示；Claude 寫自己的方案，同時用 `consult-agy.sh plan` 請 Gemini 出一份。Claude 先寫完自己的再讀 Gemini 的。合併寫進 `docs/plans/<slug>.md`（樣板 `plan-template.md`），含「兩份方案的取捨」。原始的兩份不進 git。
   - **拆批**：每批一件事，寫明檔案、做法、驗證、檔位。每批的段落要讓實作者只看它就能做完。非測試程式碼每批以 150–300 行為目標。
   - MR 說明、驗收腳本、驗證計畫照舊，MR 說明多一節「批次」摘要。
 - **B 逐批**：
   1. 用 `batch-implementer` 實作這一批（交給它方案路徑與批號）。回來後主對話對照方案看差異、跑 `scripts/verify.sh`，提交這一批（一批一個提交，修正另外提交）。
   2. 這一批有看得見的變化，就擴充驗收腳本，執行 `.claude/hooks/mr-gate.sh evidence`，用 Read 打開每張截圖與輸出。
-  3. 依檔位審查，範圍是 `<這批的起點>..HEAD`，審查者同時啟動：
-     - deep：`code-review xhigh <範圍>`、`consult-agy.sh review <起點>`、`security-review`、`verification-auditor`（批次模式，含反向檢查）
-     - standard：`code-review xhigh <範圍>`、`consult-agy.sh review <起點>`、`verification-auditor`（批次模式）
-     - quick：`quick-reviewer`
-     一批同時有不同檔位的檔案時，取最高的。
+  3. 依檔位審查，範圍是 `<這批的起點>..HEAD`（第一批的起點是草稿提交之前的提交），審查前全部變更都已提交；審查者同時啟動。檔位、審查者與加跑 `security-review` 的條件，以 `REVIEW.md` 的「檔位與審查者」為準，不在這裡另抄。
   4. 處理發現（分類照舊），修正後只審新的差異。每批最多三輪。
-- **C 收尾**：`git fetch origin` 後 `git merge origin/main`（不 rebase）；有衝突先解。重新取得證據；`verification-auditor` 跑一次最終模式（只看整份 MR 說明的聲明、範圍與盲區）；MR 說明完成；把以後仍要成立的檢查收進 `tests/e2e/`；`mark`（會跑 `verify-full.sh`，包含 e2e）；推送、開 PR。
-- **合併之後**：回主資料夾 `git pull --ff-only origin main`，`wtp remove --with-branch <分支>`。
+- **C 收尾**（順序：先做完會改動檔案的事，再取證據、最終審查）：1 同步 `origin/main`（有衝突，或合併進來的改動碰到任何一批改過的檔案，就把合併提交用相關批次裡最高的檔位審查一次）；2 補齊檢查（對照實際差異補審檔位判低的批次、把以後仍要成立的檢查收進測試或 `tests/e2e/`、回饋到機制；這些改動照檔位審查）；3 重新取得證據；4 完成 MR 說明；5 `verification-auditor` 最終模式；6 `mark`（會跑 `verify-full.sh`，包含 e2e）、推送、開 PR。比對範圍一律用 `origin/main`。
+- **合併之後**：在主資料夾的終端機（不是在 worktree 的對話裡 `cd` 過去）`git pull --ff-only origin main`、`wtp remove --with-branch <分支>`。
 - `security-review` 需要 `origin/HEAD`：執行一次 `git remote set-head origin -a`。這個參照所有 worktree 共用，不要刪。
-- MR 說明的「風險等級」照填低／中／高（關卡要檢查），對應：任何一批是 deep 就是高，否則有 standard 就是中，否則是低。
+- MR 說明的「風險等級」照填低／中／高（關卡要檢查），判法寫在 `REVIEW.md`：碰到任何一層高風險路徑就是高，否則有 standard 的批次是中，只有 quick 是低。
 
-`mr-template.md`：頭部加「方案：`docs/plans/<分支>.md`」；新增「批次」一節（批｜內容｜檔位｜提交｜審查結果）；「自審結果」最後加一行審查統計（原本寫在 `docs/review/log.md` 的那一列：輪數、發現數、處置、寫回機制的改進）。關卡要求的章節名稱不能改。
+`mr-template.md`：頭部加「方案：`docs/plans/<slug>.md`」；新增「批次」一節（批｜內容｜檔位｜提交｜審查結果）；「自審結果」最後加一行審查統計（原本寫在 `docs/review/log.md` 的那一列：輪數、發現數、處置、寫回機制的改進）。關卡要求的章節名稱不能改。
 
 `plan-template.md`：需求來源、兩份方案的取捨、共同規則、批次表與每批段落（檔案、做法、驗證、檔位）。
 
@@ -216,22 +212,22 @@ AGY_MODEL="gemini-4-neon-xhigh"
 **批次 4 補充：開發這個 MR 時學到的，要寫進 `SKILL.md`**
 
 - `consult-agy.sh` 的提示檔與補充說明檔，一律寫進 `consult-agy.sh prompt-dir` 印出的專用資料夾（批次 1 第 3 輪改成這樣，其他位置的檔案會被拒絕）。`plan` 約 2–5 分鐘，`review` 約 10–20 分鐘，超過前景指令的時限，一律在背景執行，等完成通知，不要輪詢。
-- `consult-agy.sh review <起點>` 審的是 `<起點>..HEAD`。同一條分支上，下一批提交之前先送審這一批；如果下一批已經提交了，在臨時的 detached worktree（`git worktree add --detach <暫存路徑> <這批最後的提交>`）裡執行，用完移除。
-- 並行（選用）：下一批與正在審查的批次不碰同一個檔案時，可以在臨時 worktree（分支名 `<功能分支>-b<批號>`，放在 `../mstock-worktrees/`）裡同時實作；提交後 `git cherry-pick` 回功能分支，再刪掉臨時 worktree 與分支。修正也可以這樣做。預設照順序做。
+- `consult-agy.sh review <起點>` 審的是 `<起點>..HEAD`，審查前全部變更都要已提交，沒有例外。同一條分支上，下一批提交之前先送審這一批；如果下一批已經提交了，在臨時的 detached worktree（`git worktree add --detach <臨時路徑> <這批最後的提交>`）裡執行，用完移除。二進位檔在差異裡只有一行，不必顧慮截圖撐大差異。
+- 並行（選用）：下一批與正在審查的批次不碰同一個檔案時，可以在不帶分支的臨時 worktree（`git worktree add --detach <臨時路徑> HEAD`）裡同時實作；等功能分支上那一批的審查與修正都提交完，才用 `git -C <臨時路徑> add -A && git -C <臨時路徑> diff --cached --binary | git apply --index` 帶回功能 worktree，確認差異後在功能 worktree 提交，再 `git worktree remove --force <臨時路徑>`。不需要跨資料夾提交。修正也可以這樣做。預設照順序做。
 - 實作者回來後，主對話除了看差異，還要比對反向檢查清單前後的項目名稱；任何被刪掉或放寬的項目都要有理由。這個 MR 裡有一次實作者重寫清單時掉了約 14 項，回報卻寫「淨減 3 項」。
 - 三個審查者的發現先去重、歸類，再一次交給實作者，不要每個審查者回來就送一次。
 - 每批的修正以「換掉整類問題的做法」為原則，不要逐個補洞；逐個補洞會讓下一輪找到同類的另一個洞。
-- 在 worktree 的對話裡，git 指令直接在自己的資料夾執行。`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的寫法，關卡會要求使用者確認。
+- 在 worktree 的對話裡，git 指令直接在自己的資料夾執行。`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、推送、開 PR，關卡一律要求使用者確認。
 - 到了三輪上限問使用者時，講清楚是「第幾批的程式碼審查」到了上限（不是方案審查），以及這幾輪的發現怎麼變化（例如從基本錯誤變成罕見情況），再給選項。
 
 ### 批次 5：子代理與規則文件
 
 新增 `.claude/agents/batch-implementer.md`、`.claude/agents/quick-reviewer.md`；修改 `.claude/agents/verification-auditor.md`、`REVIEW.md`、`VERIFY.md`、`CLAUDE.md`、`docs/review/log.md`。
 
-- `batch-implementer.md`：`model: sonnet`、`effort: xhigh`。輸入是方案路徑與批號。只做這一批；遵守方案的「共同規則」；測試的預期值要獨立算出來；做完跑 `scripts/verify.sh`；不提交、不推送、不切換分支、不碰主資料夾；回報改了哪些檔案、跑了哪些驗證與結果、沒做到的事。
-- `quick-reviewer.md`：`model: sonnet`、`effort: xhigh`、`tools: Read, Grep, Glob`（不給 Bash，確保不會改檔）。輸入是提交範圍；呼叫者把 `git diff` 存成檔案交給它。依 `REVIEW.md` 回報。
-- `verification-auditor.md`：加兩種模式。批次模式：呼叫者給提交範圍與這一批的驗收項，只核對這些。最終模式：只看整份 MR 說明的聲明、範圍與「這些檢查抓不到什麼」，批次模式已核對過且之後沒改動的證據不重做。暫存位置一律用 `mktemp -d`，不要用固定的 `$TMPDIR/recheck`、`$TMPDIR/audit`，因為同時有好幾個對話在跑。
-- `REVIEW.md`：「高風險路徑」拆成兩層。審查機制的可執行腳本與設定（`.claude/hooks/`、`.claude/settings.json`、`.claude/mr.conf`、`.claude/skills/**` 裡的程式、`scripts/verify*.sh`、`scripts/e2e*.sh`、`.wtp.yml`）是 deep；工作流的說明文件（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、技能與子代理的說明）至少 standard，不能用 quick。加一張檔位與審查者的對照表。
+- `batch-implementer.md`：`model: sonnet`、`effort: xhigh`。輸入是方案路徑、批號與工作區的絕對路徑（開始時確認 `git rev-parse --show-toplevel` 等於它、分支不是 main，detached 可以）。只做這一批；遵守方案的「共同規則」；測試的預期值要獨立算出來；做完跑 `scripts/verify.sh`；不提交、不推送、不切換分支、不碰主資料夾；回報改了哪些檔案、跑了哪些驗證與結果、沒做到的事。
+- `quick-reviewer.md`：`model: sonnet`、`effort: xhigh`、`tools: Read, Grep, Glob`（不給 Bash，確保不會改檔）。輸入是提交範圍；呼叫者把 `git diff` 與主分支版本的 `REVIEW.md`（`git show origin/main:REVIEW.md`）存成檔案交給它。依主分支版本的 `REVIEW.md` 回報，並逐檔對照 quick 放行清單，不在清單上就回報擋下性的「不符合 quick」。
+- `verification-auditor.md`：加兩種模式。批次模式：呼叫者給提交範圍與這一批的驗收項，只核對這些。最終模式：只看整份 MR 說明的聲明、範圍與「這些檢查抓不到什麼」，批次模式已核對過且之後沒改動的證據不重做。批次模式自己判檔位（對照主分支版本的 `REVIEW.md`，和呼叫者給的取較高者，判出 deep 就做反向檢查並回報檔位判低）；最終模式：驗收腳本一律在最終 HEAD 重跑，其他耗時檢查只有「該批有批次模式核對通過的紀錄、而且結束提交到 HEAD 之間扣掉 `NEUTRAL_PATHS` 後沒有改動」才可以不重做，並檢查 MR 說明有交代雙方案、各批檔位與實際差異相符。暫存位置一律用 `mktemp -d`，把印出的路徑寫進之後的指令（殼層變數不會帶到下一次呼叫），不要用固定的 `$TMPDIR/recheck`、`$TMPDIR/audit`，因為同時有好幾個對話在跑。
+- `REVIEW.md`：「高風險路徑」拆成兩層，第一層預設擋下：`.claude/` 底下所有檔案都是 deep（唯一的例外是只改技能與子代理說明文件的正文，frontmatter 是設定、改到就是 deep），另外 `.mcp.json`、`scripts/verify*`、`scripts/e2e*`、`scripts/demo-dashboard.sh`、`tests/e2e/`、任何 `conftest.py`、`*.mutations.json`、`pyproject.toml`、`.gitignore`、`.wtp.yml`；工作流的說明文件至少 standard，不能用 quick。加一張檔位與審查者的對照表，quick 只放行清單上的項目（新增的單元測試、註解與 docstring、`docs/` 說明文件、工具產生的純格式調整）。
 - `VERIFY.md`：登記 `consult-agy.sh`、`scripts/e2e.sh` 與 `tests/e2e/`（怎麼加案例；能用 pytest 跑的端到端，例如指令配 `fake` 資料源，放進 `tests/` 跟著 `verify.sh` 跑；要啟動看板與瀏覽器的才放 `tests/e2e/*.sh`）、`verify-full.sh` 在蓋章時跑、worktree 的注意事項（`.env` 只在主資料夾、連接埠自動挑選、各 worktree 有自己的 `.venv`）。「審查機制本身」那一列加上新的測試與反向檢查清單。
 - `CLAUDE.md`：工作流程一節改成新流程的摘要（開新功能的兩行指令、主資料夾的角色、模型分工、合併後清理）；指令一節加 `scripts/e2e.sh`、`scripts/verify-full.sh`。
 - `docs/review/log.md`：說明每個 MR 的審查統計改寫在 MR 說明的「自審結果」，這張表保留舊紀錄、不再新增；跨 MR 的「反覆出現的問題」「逃逸問題」「待辦」照舊。待辦加上這次新增的已知限制。
@@ -240,6 +236,6 @@ AGY_MODEL="gemini-4-neon-xhigh"
 
 **批次 5 補充**
 
-- `batch-implementer.md` 加一條：不刪除、不放寬既有的反向檢查項；程式改動讓某一項的比對字串失效時，更新那一項；真的要拿掉，在回報裡逐項寫明理由。
+- `batch-implementer.md` 加一條：一律不刪除、不放寬既有的反向檢查項；程式改動讓某一項的比對字串失效時，更新那一項；認為某項該拿掉就保留不動、回報給主對話決定。可以執行的指令改成正面列出（唯讀的 git、測試與檢查、`mktemp -d`），不可以的是改變 git 狀態或歷史的指令、`mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。
 - `VERIFY.md` 目前寫著「這些測試與清單不在基線檢查裡，蓋章時不會自動跑」，批次 3 之後不再成立：改成蓋章時由 `scripts/verify-full.sh` 執行，並列出它跑的自我測試清單。也登記 `scripts/e2e.mutations.json`。
 - `docs/review/log.md` 的待辦加上這個 MR 的已知限制（收尾時由主對話補齊清單）。
