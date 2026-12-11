@@ -45,7 +45,6 @@
 - `engine/metrics*`、`engine/rules*`、`portfolio/`：公式、規則與損益
 - 新增或升級相依套件
 - 任何 `conftest.py`、`tests/e2e/`、任何 `*.mutations.json`
-- 會被執行的驗收腳本：`docs/mr/**/accept.sh` 與 `docs/` 底下其他可執行的檔案
 
 **第二層（檔位至少 standard，不能用 quick）**
 

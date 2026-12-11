@@ -10,7 +10,7 @@
 
 - **主資料夾**一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在這裡寫程式。每個功能一個 worktree、一個終端機、一個對話。開新功能的兩行指令：
   - 在主資料夾：`git pull --ff-only origin main && wtp add -b <類型>/<名稱> main`
-  - 在新的終端機：`cd ~/git-project/mstock && d=$(command wtp cd <類型>/<名稱>) && [ -n "$d" ] && [ "$(cd "$d" && pwd -P)" != "$(pwd -P)" ] && cd "$d" && claude`（名稱打錯、`wtp` 沒印出路徑、或印出的是主資料夾本身，整行都會停下，不會在原地啟動 claude）
+  - 在新的終端機：`cd ~/git-project/mstock && d=$(command wtp cd <類型>/<名稱>) && [ -n "$d" ] && [ ! "$d" -ef . ] && cd "$d" && claude`（名稱打錯、`wtp` 沒印出路徑、或印出的是主資料夾本身，整行都會停下，不會在原地啟動 claude）
   - 已在 worktree 裡時不要 `git switch main`，main 在主資料夾檢出，git 不允許。
 - **模型分工**：主對話（Opus）寫方案、拆成小批次、檢查結果、處理審查發現、寫 MR 說明；每一批交給 `batch-implementer`（Sonnet）實作。方案同時請 Gemini（`consult-agy.sh`）獨立出一份，對比後合併，寫進 `docs/plans/<slug>.md`（`<slug>` 的定義見 `mr` 技能）。
 - **逐批**：一批一個提交，依檔位（deep、standard、quick）請不同的審查者審，每批最多三輪。檔位與審查者見 `REVIEW.md`。
