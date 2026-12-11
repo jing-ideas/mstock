@@ -13,6 +13,13 @@
 #      推送只放行一種標準寫法：git push [-u] <遠端> <已存在的本機功能分支>。
 #      其餘的推送（主分支、強制推送、認不得的寫法）一律交給使用者本人確認。
 #
+# hook 模式判斷「指令作用在哪裡」的原則：只認得出來的才放行，認不得的一律問使用者。
+#   - 專案版本庫由 CLAUDE_PROJECT_DIR 決定，設定檔（.claude/mr.conf）只從那裡載入。
+#     指令的 cwd 只有在它屬於同一個版本庫（同一個 git common dir，也就是專案的某個 worktree）
+#     時才採用，用來決定檢查哪個分支；在別的版本庫裡不採用，它的分支與設定都不能替本專案放行。
+#   - 指令自己換了資料夾或版本庫（cd、pushd、git -C、--git-dir、--work-tree、GIT_DIR=…），
+#     關卡不解析目標，一律問使用者。
+#
 # 成果證據：每個 MR 要從使用者看得到的地方（畫面、指令輸出、報告）拿出證據。
 # 證據由 MR 自己的驗收腳本產生，放在 <MR_DOC_DIR>/<分支名>/ 底下。
 # 關卡記下兩件事：證據是在哪個提交上取得的，以及證據資料夾當時的內容。
@@ -36,14 +43,33 @@ say()  { printf '%s\n' "$*" >&2; }
 die()  { say "MR 關卡：$*"; exit 1; }
 slug() { printf '%s' "$1" | tr '/' '-'; }
 
+# enter_repo <資料夾> [<設定檔來源>]：進入資料夾所屬版本庫的根目錄，並載入 .claude/mr.conf。
+# 設定檔是會被 source 執行的，只能從信任的版本庫載入：省略第二個參數時從進入的版本庫載入，
+# 寫了資料夾就改從那個資料夾所屬的版本庫載入，寫 - 就不載入（用預設值）。
 enter_repo() {
   cd "${1:-$PWD}" 2>/dev/null || return 1
-  local top
+  local top conf_top
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
   cd "$top" || return 1
+  conf_top=$top
+  case "${2:-}" in
+    "") ;;
+    -)  return 0 ;;
+    *)  conf_top=$(git -C "$2" rev-parse --show-toplevel 2>/dev/null) || return 1 ;;
+  esac
   # shellcheck disable=SC1091
-  [ -f .claude/mr.conf ] && . ./.claude/mr.conf
+  [ -f "$conf_top/.claude/mr.conf" ] && . "$conf_top/.claude/mr.conf"
   return 0
+}
+
+# 資料夾所屬版本庫的 git common dir（各 worktree 共用的那個 .git），取實體路徑。
+# 只查詢，不 source 任何東西：這一步用來決定「信不信這個資料夾」，不能執行它的任何內容。
+common_dir_of() {  # common_dir_of <資料夾>
+  local d
+  [ -n "${1:-}" ] || return 1
+  d=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [ -n "$d" ] || return 1
+  (cd "$d" 2>/dev/null && pwd -P)
 }
 
 stamp_file() { printf '%s/mr-gate/%s' "$(git rev-parse --git-common-dir)" "$(slug "$1")"; }
@@ -112,7 +138,10 @@ ask() {
     jq -cn --arg r "$*" \
       '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
   else
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"MR gate: needs your confirmation"}}\n'
+    # 沒有 jq 時自己跳脫反斜線與雙引號，換行與定位字元換成空格。
+    local r=$*
+    r=${r//\\/\\\\}; r=${r//\"/\\\"}; r=${r//$'\n'/ }; r=${r//$'\t'/ }
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$r"
   fi
   exit 0
 }
@@ -139,6 +168,22 @@ routine_branch() {  # routine_branch <分支>
   [ "$1" != "$MAIN_BRANCH" ] && [ "$(git for-each-ref --format='%(refname)' "refs/heads/$1")" = "refs/heads/$1" ]
 }
 
+# 指令是不是關卡要判斷的種類：提交、合併、改寫歷史、推送，以及在代管平台上建立或合併 MR。
+# 粗略偵測，寧可多抓：多抓只是多問一次，漏抓會讓規則被繞過。git 與子指令之間可以隔著任何選項。
+JOINED=""
+GATED_GIT='(^|[^[:alnum:]_.-])git[^;&|]*[[:space:]](commit|merge|cherry-pick|revert|rebase|pull|am|reset|push)([[:space:]]|$)'
+GATED_HOST='(^|[^[:alnum:]_.-])(gh|glab)[^;&|]*[[:space:]](pr|mr)[[:space:]]+([^;&|]*[[:space:]])?(create|merge)([[:space:]]|$)'
+hasj() { printf '%s\n' "$JOINED" | grep -Eq -- "$1"; }
+is_gated() { hasj "$GATED_GIT" || hasj "$GATED_HOST"; }
+
+# 指令自己換了資料夾或版本庫：cd、pushd、popd，git 的 -C、--git-dir、--work-tree（env 的 --chdir 也算），
+# 以及 GIT_DIR、GIT_COMMON_DIR、GIT_WORK_TREE 這類指定位置的環境變數。這裡不解析目標資料夾，只認得「有換」。
+DIR_SWITCH='(^|[^[:alnum:]_./-])(cd|pushd|popd)([^[:alnum:]_./-]|$)|(^|[[:space:]])(-C([[:space:]]|$)|--(git-dir|work-tree|chdir)([=[:space:]]|$))|(^|[^[:alnum:]_])GIT_[A-Z_]*(DIR|TREE)='
+
+# 提 MR 時指定了別的分支或倉庫（--head、-H、--repo、-R；glab 是 --source-branch、-s）。
+# 短選項可以合併或黏著值（-fH、-Rowner/repo），所以只要單破折號的字裡有 H、R、s 就算。
+PR_RETARGET='(^|[[:space:]])(--(head|repo|source-branch)([=[:space:]]|$)|-[A-Za-z]*[HRs])'
+
 hook() {
   local input cwd=""
   input=$(cat)
@@ -146,26 +191,59 @@ hook() {
     CMD=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
     cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
   else
-    CMD=$input
+    # 沒有 jq 就讀不出指令與 cwd，所有規則都沒辦法判斷。不能把整段 JSON 當成指令去比對
+    # （那樣每條規則都會失效）。輸入裡提到 git、gh、glab 的一律要使用者確認。
+    case "$input" in
+      *git*|*gh*|*glab*) ask "找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。" ;;
+    esac
+    exit 0
   fi
   case "$CMD" in *git*|*gh*|*glab*) ;; *) exit 0 ;; esac
-
-  # 指令在哪個資料夾執行，就檢查那個資料夾的分支，所以先看 hook 輸入的 cwd。
-  # 不能先看 CLAUDE_PROJECT_DIR：桌面版的 worktree 對話，以及對話中途切換 worktree 之後，
-  # 它仍然指向主資料夾，只有 cwd 跟著指令走。先看它的話，會拿主資料夾的分支來判斷在 worktree
-  # 裡執行的指令：可能誤擋 worktree 裡的提交，也可能讓還沒蓋章的分支提出 MR。
-  # cwd 是空的、或不在任何版本庫裡，才退回 CLAUDE_PROJECT_DIR，最後才是這個行程自己的目錄。
-  # 前兩步都要先確定值不是空的：enter_repo 收到空字串時會改用 ${PWD}，等於跳過了後面的退路。
-  local started=$PWD
-  { [ -n "$cwd" ] && enter_repo "$cwd"; } \
-    || { [ -n "${CLAUDE_PROJECT_DIR:-}" ] && enter_repo "$CLAUDE_PROJECT_DIR"; } \
-    || enter_repo "$started" \
-    || exit 0
 
   # S：一個指令的開頭（行首，或接在 ; & | ( 之後）。
   # G：git（可帶路徑，例如 /usr/bin/git）加上可能的 -C、-c 選項。
   local S='(^|[;&|({]|\$\()[[:space:]]*'
   local G="${S}([^[:space:];&|]*/)?git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+)*[[:space:]]+"
+
+  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「-C」是同一個指令。
+  JOINED=${CMD//"\\$NL"/}
+
+  # 指令自己換了資料夾或版本庫，就不能假設它作用在 cwd 或專案版本庫目前的分支上。
+  # 關卡不解析目標資料夾（寫法列舉不完），凡是關卡要判斷的指令，只要出現任何換資料夾的寫法就問。
+  if is_gated && hasj "$DIR_SWITCH"; then
+    ask "這條指令自己換了資料夾或版本庫（cd、pushd、git -C、--git-dir、--work-tree、GIT_DIR 等），關卡不解析目標，沒辦法知道它作用在哪個分支，需要你本人確認。"
+  fi
+
+  # 判斷要檢查哪個版本庫、哪個分支。信任的依據是 CLAUDE_PROJECT_DIR 指向的專案版本庫：
+  #   - 設定檔只從專案版本庫載入。cwd 所在的版本庫若不是專案，不能因為對話 cd 進去就執行它的設定檔，
+  #     也不能拿它的分支、git 設定替本專案放行。
+  #   - cwd 只有在屬於同一個版本庫（git common dir 相同，也就是專案的某個 worktree）時才採用：
+  #     桌面版的 worktree 對話，以及對話中途切換 worktree 之後，CLAUDE_PROJECT_DIR 仍指向主資料夾，
+  #     只有 cwd 跟著指令走。先看 CLAUDE_PROJECT_DIR 的話，會拿主資料夾的分支判斷 worktree 裡的指令：
+  #     可能誤擋 worktree 裡的提交，也可能讓還沒蓋章的分支提出 MR。
+  #   - 其餘情況（cwd 是空的、不在任何版本庫、屬於別的版本庫）用專案版本庫本身。
+  # CLAUDE_PROJECT_DIR 沒設、或不是版本庫，才退回 cwd，再退回這個行程自己所在的資料夾；
+  # 這兩個沒有信任的依據，所以不載入它們的設定檔（用預設值）。
+  # 退路的值都要先確定不是空的：enter_repo 收到空字串時會改用 ${PWD}，等於跳過了後面的退路。
+  # started 要在第一次進入資料夾之前記下來：失敗的 enter_repo 可能已經 cd 到別處。
+  local started=$PWD proj=${CLAUDE_PROJECT_DIR:-} proj_common cwd_common target found=""
+  if [ -n "$proj" ] && proj_common=$(common_dir_of "$proj"); then
+    target=$proj
+    if [ -n "$cwd" ] && cwd_common=$(common_dir_of "$cwd") && [ "$cwd_common" = "$proj_common" ]; then
+      target=$cwd
+    fi
+    enter_repo "$target" "$proj" && found=1
+  fi
+  if [ -z "$found" ]; then
+    if [ -n "$cwd" ] && enter_repo "$cwd" -; then found=1
+    elif enter_repo "$started" -; then found=1
+    fi
+  fi
+  if [ -z "$found" ]; then
+    # 哪裡都找不到版本庫：不知道指令作用在哪個分支。關卡要判斷的指令問使用者，其他照放行。
+    ! is_gated || ask "找不到版本庫（CLAUDE_PROJECT_DIR、指令的 cwd、行程所在的資料夾都不是），關卡沒辦法判斷這條指令作用在哪個分支，需要你本人確認。"
+    exit 0
+  fi
 
   # 判斷指令實際作用在哪個分支。同一行先切換分支再操作時，以切換後的分支為準。
   local current effective
@@ -182,6 +260,14 @@ hook() {
      && git rev-parse --verify -q HEAD >/dev/null 2>&1 \
      && [ ! -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
     deny "不要直接在 ${MAIN_BRANCH} 上提交。請先開分支（git switch -c <類型>/<名稱>），再依 mr 技能的流程進行。"
+  fi
+
+  # 規則 2a 的前提：章是蓋在「目前分支」上的，所以只認得「gh pr create」（glab 是 glab mr create）這個標準寫法。
+  # 帶了指定別的分支或倉庫的選項（--head、-H、--repo、-R），或寫法認不得（例如 gh -R … pr create、
+  # gh pr -R … create、帶路徑的 gh），提出去的 MR 就不一定是目前分支，章不能當根據，要使用者確認。
+  local pr_create="${S}([^[:space:];&|]*/)?(gh|glab)[[:space:]]+([^;&|]*[[:space:]])?(pr|mr)[[:space:]]+([^;&|]*[[:space:]])?create([[:space:]]|\$)"
+  if hasj "$pr_create" && { hasj "$PR_RETARGET" || ! has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create"; }; then
+    ask "這條提 MR 的指令指定了別的分支或倉庫，或寫法認不得（標準寫法是 gh pr create）。蓋章是蓋在目前分支上的，沒辦法當根據，需要你本人確認。"
   fi
 
   # 規則 2a：提 MR 之前，目前分支必須已蓋章。

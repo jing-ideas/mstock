@@ -59,8 +59,10 @@ def scratch_base(root: Path, spec: dict) -> Path:
     位置由「版本庫的位置」加上「被改壞的檔案」決定。只看檔案的相對路徑的話，
     同一個版本庫的兩個 worktree 同時對同一個檔案做反向檢查，會搶同一個位置，
     後開始的那個被誤判成「另一個反向檢查正在執行」。
+    兩段之間用 NUL 隔開：路徑與檔名都不可能含有 NUL，所以不同的（位置，檔案）不會拼出同一個字串。
+    用冒號的話，位置 /a:b 加檔案 c，與位置 /a 加檔案 b:c，拼出來是一樣的。
     """
-    key = hashlib.sha1(f"{root.resolve()}:{spec['source']}".encode("utf-8")).hexdigest()[:8]
+    key = hashlib.sha1(f"{root.resolve()}\0{spec['source']}".encode("utf-8")).hexdigest()[:8]
     return Path(tempfile.gettempdir()) / f"mutate-{key}"
 
 

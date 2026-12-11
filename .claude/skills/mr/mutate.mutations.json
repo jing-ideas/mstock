@@ -123,8 +123,26 @@
       "name": "暫存位置的雜湊不含版本庫的位置",
       "replace": [
         [
-          "f\"{root.resolve()}:{spec['source']}\".encode(\"utf-8\")",
+          "f\"{root.resolve()}\\0{spec['source']}\".encode(\"utf-8\")",
           "spec[\"source\"].encode(\"utf-8\")"
+        ]
+      ]
+    },
+    {
+      "name": "暫存位置的雜湊不含檔名",
+      "replace": [
+        [
+          "f\"{root.resolve()}\\0{spec['source']}\".encode(\"utf-8\")",
+          "str(root.resolve()).encode(\"utf-8\")"
+        ]
+      ]
+    },
+    {
+      "name": "暫存位置的雜湊用冒號拼接版本庫位置與檔名",
+      "replace": [
+        [
+          "}\\0{",
+          "}:{"
         ]
       ]
     }

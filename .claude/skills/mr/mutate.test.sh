@@ -81,31 +81,69 @@ sleep 1
 out=$(mutate good.json); code=$?
 expect_line "另一個反向檢查正在跑同一個檔案時，拒絕執行" "另一個反向檢查正在"
 expect_code "被拒絕時結束碼是 2" 2
+# 暫存位置從工具自己的輸出取得，不在測試裡抄一次它的雜湊公式：公式改了，測試不會跟著空轉。
+base=$(printf '%s\n' "$out" | sed -n 's/.*暫存位置 \(.*\)）。等它跑完再試。.*/\1/p')
+# 取到的要是測試自己的暫存資料夾底下、名字以 mutate- 開頭的位置（路徑寫法可能多一個斜線，所以比對實體路徑）。
+case "$(basename "$base")" in mutate-*) pre=ok ;; *) pre= ;; esac
+if [ -n "$pre" ] && [ "$(cd "$(dirname "$base")" && pwd -P)" = "$(cd "$TMPDIR" && pwd -P)" ]; then ok
+else bad "從輸出取不到暫存位置：「${base}」"; fi
 wait "$first"; code=$?
 out=$(cat first.log)
 expect_code "先開始的那一個不受影響，照常完成" 0
 
-# --- 不同位置的兩個版本庫，對同名的檔案同時做反向檢查：互不干擾（兩個 worktree 就是這樣）
-# 測試指令會停 2 秒，兩邊的執行時間因此一定重疊；兩個都要照常完成，不能有一個被擋下。
-mkdir -p "$tmp/repo2" && cp add.sh add.test.sh good.json "$tmp/repo2/" || exit 1
-git -C "$tmp/repo2" init -q -b main
-SLOW=2 python3 "$here/mutate.py" good.json > a.log 2>&1 &
-first=$!
-( cd "$tmp/repo2" && SLOW=2 python3 "$here/mutate.py" good.json > b.log 2>&1 ) &
-second=$!
-wait "$first"; code=$?; out=$(cat a.log)
-expect_code "另一個位置的版本庫同時對同名檔案反向檢查時，第一個照常完成" 0
-wait "$second"; code=$?; out=$(cat "$tmp/repo2/b.log")
-expect_code "另一個位置的版本庫同時對同名檔案反向檢查時，第二個也照常完成" 0
-expect_line "第二個真的做完了反向檢查，不是被擋下" "1 處改壞，測試抓到 1 處"
-if [ -z "$(ls "$TMPDIR")" ]; then ok; else out=$(ls "$TMPDIR"); bad "兩個反向檢查跑完之後還留著暫存副本"; fi
-
-# --- 上一次沒收乾淨留下的暫存位置，擁有者已經不在：直接接手
-# 暫存位置由版本庫的位置與檔案名稱一起決定（見 mutate.py 的 scratch_base）。
-base="$TMPDIR/$(python3 -c 'import hashlib, pathlib; print("mutate-" + hashlib.sha1(f"{pathlib.Path.cwd().resolve()}:add.sh".encode()).hexdigest()[:8])')"
-mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"
+# --- 上一次沒收乾淨留下的暫存位置，擁有者已經不在：直接接手，並把殘留的東西清掉
+# 埋一個擁有者已經結束的位置，裡面放一個殘留的檔案。接手成功才會以 0 結束；沒接手的話，
+# 工具會拒絕執行（結束碼 2），殘留的檔案也還在。
+if [ -d "$base" ]; then out="$base"; bad "第一個反向檢查結束之後，暫存位置還在"; fi
+mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"; echo 殘留 > "$base/leftover"
 out=$(mutate good.json); code=$?
 expect_code "留下來的暫存位置沒有人在用時，直接接手" 0
+if [ ! -e "$base/leftover" ] && [ ! -e "$base" ]; then ok; else out=$(ls -A "$base"); bad "接手之後，殘留的東西沒有被清掉"; fi
+
+# --- 位置不同、或檔案不同的反向檢查同時執行：互不干擾
+# 測試指令會停 2 秒，五個執行的時間因此一定重疊；五個都要照常完成，不能有任何一個被擋下。
+#   a、b  同一個版本庫的兩個 worktree（真的用 git worktree add 建立），對同名的檔案
+#   c     同一個版本庫，對另一個檔案
+#   d、e  位置與檔名用冒號拼起來會一樣的兩組：/…/r 與 d:f.sh，/…/r:d 與 f.sh
+git config user.email test@example.com; git config user.name test; git config commit.gpgsign false
+git add add.sh add.test.sh good.json && git commit -q -m init || exit 1
+git worktree add -q -b second "$tmp/wt2" || exit 1
+cp add.sh add2.sh
+sed 's/add\.sh/add2.sh/g' add.test.sh > add2.test.sh
+sed -e 's/add\.sh/add2.sh/g' -e 's/add\.test\.sh/add2.test.sh/g' good.json > good2.json
+mkproj() {  # mkproj <資料夾> <小程式的檔名>：建立一個小版本庫，有小程式、它的測試與反向檢查清單
+  mkdir -p "$1" && git -C "$1" init -q -b main || exit 1
+  cp add.sh "$1/$2"
+  cat > "$1/t.test.sh" <<'SH'
+[ -z "${SLOW:-}" ] || sleep "$SLOW"
+result=$(sh "$PROG" 1 2) || exit 3
+[ "$result" = 3 ] || { echo "不符  1 + 2 應該是 3，實際是 $result"; exit 1; }
+SH
+  printf '{"source": "%s", "copy": ["t.test.sh"], "test": ["sh", "t.test.sh"], "failure_marker": "不符", "mutations": [%s]}\n' "$2" "$CAUGHT" > "$1/s.json"
+}
+mkproj "$tmp/c/r" "d:f.sh"
+mkproj "$tmp/c/r:d" "f.sh"
+SLOW=2 python3 "$here/mutate.py" good.json > a.log 2>&1 &
+pa=$!
+( cd "$tmp/wt2" && SLOW=2 python3 "$here/mutate.py" good.json > b.log 2>&1 ) &
+pb=$!
+SLOW=2 python3 "$here/mutate.py" good2.json > c.log 2>&1 &
+pc=$!
+( cd "$tmp/c/r" && PROG='d:f.sh' SLOW=2 python3 "$here/mutate.py" s.json > d.log 2>&1 ) &
+pd=$!
+( cd "$tmp/c/r:d" && PROG='f.sh' SLOW=2 python3 "$here/mutate.py" s.json > e.log 2>&1 ) &
+pe=$!
+finished() {  # finished <行程> <情境說明> <記錄檔>
+  wait "$1"; code=$?; out=$(cat "$3")
+  expect_code "$2：照常完成" 0
+  expect_line "$2：真的做完了反向檢查，不是被擋下" "1 處改壞，測試抓到 1 處"
+}
+finished "$pa" "兩個 worktree 同時對同名檔案反向檢查，主資料夾這一個" a.log
+finished "$pb" "兩個 worktree 同時對同名檔案反向檢查，連結的 worktree 這一個" "$tmp/wt2/b.log"
+finished "$pc" "同一個版本庫同時對兩個不同的檔案反向檢查，第二個檔案" c.log
+finished "$pd" "位置加檔名用冒號拼起來一樣的兩組，第一組" "$tmp/c/r/d.log"
+finished "$pe" "位置加檔名用冒號拼起來一樣的兩組，第二組" "$tmp/c/r:d/e.log"
+if [ -z "$(ls "$TMPDIR")" ]; then ok; else out=$(ls "$TMPDIR"); bad "同時執行的反向檢查跑完之後還留著暫存副本"; fi
 
 printf '反向檢查工具自我測試：%d 項通過，%d 項不符\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]
