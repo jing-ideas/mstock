@@ -354,6 +354,34 @@ show() {  # show <指令> <修正前> <修正後>
   show "git commit -m 修改" "$b" "$a"
   must_be "修正前，在主資料夾的 main 上提交" "$b" "放行"
   must_contain "修正後，在主資料夾的 main 上提交" "$a" "不要直接在 main 上提交"
+
+  echo "情境五：對話在工作區啟動，指令自己先換到主資料夾（main）再提交。"
+  echo "關卡不去猜換到哪裡，三種寫法都要你確認。"
+  pat_main='<主資料夾>'
+  for shown in "cd <主資料夾> && git commit -m 修改" "git -C <主資料夾> commit -m 修改" "GIT_DIR=<主資料夾>/.git git commit -m 修改"; do
+    real=${shown//"$pat_main"/$gate_repo}
+    b=$(ask_gate "$gate_before" "$gate_wt" "$gate_wt" "$real" | tidy)
+    a=$(ask_gate "$gate_after" "$gate_wt" "$gate_wt" "$real" | tidy)
+    show "$shown" "$b" "$a"
+    must_be "修正後，${shown}" "$a" "要你確認"
+  done
+
+  echo "情境六：指令在另一個不相干的版本庫（停在 main）裡執行，那裡的 .claude/mr.conf 除了設定，還藏了一行會留下記號檔的指令。"
+  echo "關卡不執行外部版本庫的設定檔，也不拿這個專案的分支頂替別的版本庫，一律要你確認。"
+  echo "（修正前的關卡根本不看指令在哪裡執行；讀外部設定檔是這個 MR 的第一版造成、在第 1 輪審查後修掉的，所以這裡只列修正後。）"
+  foreign="$work/foreign-repo"
+  new_repo "$foreign"
+  mkdir -p "$foreign/.claude"
+  printf 'MAIN_BRANCH=not-main\n: > "%s/foreign-marker"\n' "$work" > "$foreign/.claude/mr.conf"
+  printf '外部\n' > "$foreign/README.md"
+  commit_all "$foreign" "外部版本庫"
+  for shown in "git commit -m 修改" "git push -u origin main" "gh pr create --fill"; do
+    a=$(ask_gate "$gate_after" "$gate_wt" "$foreign" "$shown" | tidy)
+    if [ -e "$work/foreign-marker" ]; then a_marker="出現了"; else a_marker="沒有出現"; fi
+    printf '  $ %s（在外部版本庫裡）\n    修正後：%s；記號檔%s\n\n' "$shown" "$a" "$a_marker"
+    must_be "修正後，在外部版本庫裡 ${shown}" "$a" "要你確認"
+    must_be "修正後，外部版本庫的記號檔" "$a_marker" "沒有出現"
+  done
 } > "$out/gate-worktree.txt"
 
 # ---------------------------------------------------------------- 用 wtp 建工作區（批次 3）
@@ -396,6 +424,58 @@ wtidy() { sed -e "s|${work}|<暫存資料夾>|g" -e 's/[[:space:]]*$//'; }
     echo "  位置：$(printf '%s' "$wt" | wtidy)"
     echo "  分支：${b}；版本庫以外的檔案只有自己的 .venv/，沒有 .env、沒有 data/"
   done
+  echo
+  echo "開新工作區的那一行指令，照 CLAUDE.md 的原文執行：只把主資料夾換成複本、名稱換成各情境的、最後的 claude 換成印出所在位置。"
+  echo "bash 與 zsh 各跑一次，不載入任何殼層設定檔。"
+  command -v zsh >/dev/null 2>&1 || { echo "找不到 zsh，這一段不能略過" >&2; exit 1; }
+  start_line=$(grep -o '`cd ~/git-project/mstock && d=$(command wtp cd [^`]*`' "$root/CLAUDE.md" | tr -d '`')
+  must_contain "CLAUDE.md 裡開新工作區的指令" "$start_line" ' && claude'
+  skill_line=$(grep -o 'cd <主資料夾> && d=$(command wtp cd .* && claude$' "$root/.claude/skills/mr/SKILL.md")
+  must_be "SKILL.md 與 CLAUDE.md 的開工指令（主資料夾以外的部分）" "${skill_line#cd <主資料夾>}" "${start_line#cd ~/git-project/mstock}"
+  echo "  $ ${start_line}"
+  pat_home='cd ~/git-project/mstock'
+  pat_name='<類型>/<名稱>'
+  start_cmd() {  # start_cmd <主資料夾> <名稱>
+    local line=$start_line
+    line=${line/"$pat_home"/"cd '$1'"}
+    line=${line/"$pat_name"/$2}
+    printf '%s' "${line% && claude}"' && echo "啟動，位置：$(pwd -P)"'
+  }
+  try_start() {  # try_start <殼層> <主資料夾> <名稱> <加在指令前面的> <加在 PATH 前面的>
+    local said
+    if [ "$1" = zsh ]; then
+      said=$(cd "$work" && PATH="$5$PATH" zsh -f -c "$4$(start_cmd "$2" "$3")" 2>&1) || true
+    else
+      said=$(cd "$work" && PATH="$5$PATH" BASH_ENV= bash --noprofile --norc -c "$4$(start_cmd "$2" "$3")" 2>&1) || true
+    fi
+    case "$said" in
+      *"啟動，位置："*) printf '啟動，位置 %s' "$(printf '%s' "${said##*啟動，位置：}" | wtidy)" ;;
+      *) printf '停下，沒有啟動' ;;
+    esac
+  }
+  check_start() {  # check_start <情境> <預期> <主資料夾> <名稱> <加在指令前面的> <加在 PATH 前面的>
+    local b z
+    b=$(try_start bash "$3" "$4" "$5" "$6")
+    z=$(try_start zsh "$3" "$4" "$5" "$6")
+    must_be "${1}（bash）" "$b" "$2"
+    must_be "${1}（zsh）" "$z" "$2"
+    printf '  %s：%s（bash、zsh 都一樣）\n' "$1" "$b"
+  }
+  mkdir -p "$work/fake-wtp-bin"
+  printf '#!/bin/sh\nexit 0\n' > "$work/fake-wtp-bin/wtp"
+  chmod +x "$work/fake-wtp-bin/wtp"
+  ln -s "$wtp_repo" "$work/wtp-demo/mstock-link"
+  started="啟動，位置 $(cd "$wt_base/feat/one" && pwd -P | wtidy)"
+  check_start "名稱正確（feat/one）" "$started" "$wtp_repo" feat/one "" ""
+  check_start "名稱打錯（feat/onee）" "停下，沒有啟動" "$wtp_repo" feat/onee "" ""
+  check_start "名稱留空（wtp 印出的是主資料夾本身）" "停下，沒有啟動" "$wtp_repo" "" "" ""
+  check_start "主資料夾的大小寫打得不同（.../MSTOCK），名稱留空" "停下，沒有啟動" "$work/wtp-demo/MSTOCK" "" "" ""
+  check_start "經由符號連結進入主資料夾，名稱留空" "停下，沒有啟動" "$work/wtp-demo/mstock-link" "" "" ""
+  check_start "wtp 是殼層函式（裝了 wtp 的殼層設定之後），名稱正確" "$started" "$wtp_repo" feat/one 'wtp() { :; }; ' ""
+  check_start "PATH 上的 wtp 什麼都不印、結束碼 0，名稱正確" "停下，沒有啟動" "$wtp_repo" feat/one "" "$work/fake-wtp-bin:"
+  noisy_cd='cd() { builtin cd "$@" && echo 換資料夾時會印東西; }; '
+  check_start "cd 會印東西（殼層設定把 cd 包了一層），名稱留空" "停下，沒有啟動" "$wtp_repo" "" "$noisy_cd" ""
+  check_start "cd 會印東西（殼層設定把 cd 包了一層），名稱正確" "$started" "$wtp_repo" feat/one "$noisy_cd" ""
   echo
   echo "兩個工作區同時開看板，用的是平常的指令（沒有指定連接埠）："
   echo "\$ cd <工作區> && uv run stockwatch dashboard --demo --no-browser"
