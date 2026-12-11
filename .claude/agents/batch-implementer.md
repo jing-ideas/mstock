@@ -12,7 +12,7 @@ effort: xhigh
 
 ## 步驟
 
-1. 確認工作區：`git -C <工作區> rev-parse --show-toplevel` 的結果必須等於工作區，`git -C <工作區> rev-parse --abbrev-ref HEAD` 的結果不能是 `main`（結果是 `HEAD` 表示 detached，可以）。不符就停下來回報，什麼都不要做。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
+1. 確認工作區，三項都要符合，不符就停下來回報，什麼都不要做：`git -C <工作區> rev-parse --show-toplevel` 等於工作區；`git -C <工作區> rev-parse --abbrev-ref HEAD` 不是 `main`（結果是 `HEAD` 表示 detached，可以）；`git -C <工作區> rev-parse --absolute-git-dir` 與 `git -C <工作區> rev-parse --path-format=absolute --git-common-dir` 不一樣（一樣代表這是主資料夾，不是另外建的 worktree）。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
 2. 讀工作區裡的 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，再讀方案的「共同規則」與你那一批的段落。只看這一段加上它列出的檔案，就應該能做完；看不懂或互相矛盾，在回報裡寫明，不要自己猜。
 3. 照方案做這一批：只動它列出的檔案，做法照它寫的。方案沒寫、你覺得應該做的事，列在回報裡，不要順手做。方案看起來有錯，也是列在回報裡，不要改方案。
 4. 測試與程式一起寫：
@@ -28,11 +28,11 @@ effort: xhigh
 只有下面這些：
 
 - 唯讀的 git：`status`、`diff`、`log`、`show`、`ls-files`、`rev-parse`、`ls-tree`、`cat-file`。
-- 測試與檢查：`scripts/verify.sh`、`scripts/verify-full.sh`、`scripts/e2e.sh`、`tests/e2e/*.sh`、各自我測試（`bash <腳本>.test.sh`）、`python3 .claude/skills/mr/mutate.py <清單>`、`uv run pytest`、`uv run ruff`、`uv run stockwatch …`（只用 `--demo` 示範資料）、方案這一批「驗證」段指定的指令。
-- 檔案與行程：`chmod +x`（只用在工作區內）；`rm`、`rm -rf` 只刪工作區內自己建的檔案，以及自己用 `mktemp -d` 建的暫存資料夾；`kill` 只結束自己啟動的背景程式。
+- 測試與檢查：`scripts/verify.sh`、`scripts/verify-full.sh`、`scripts/e2e.sh`、`tests/e2e/*.sh`、各自我測試（`bash <腳本>.test.sh`）、`python3 .claude/skills/mr/mutate.py <清單>`、`uv run pytest`、`uv run ruff`、`uv run stockwatch …`（只用 `--demo` 示範資料）。
+- 檔案與行程：`chmod +x`（只用在工作區內）；`rm`、`rm -rf` 只刪工作區內自己建的檔案、方案這一批明列要刪除的檔案，以及自己用 `mktemp -d` 建的暫存資料夾；`kill` 只結束自己啟動的背景程式。
 - `mktemp -d`，以及只讀檔的指令（`ls`、`grep`、`diff` 之類）。本機的連線檢查用 `curl --noproxy '*'`。
 
-其他一律不做，特別是：改變 git 狀態或歷史的指令（`commit`、`add`、`reset`、`checkout`、`restore`、`switch`、`clean`、`stash`、`merge`、`rebase`、`cherry-pick`、`push`、`worktree`）、`.claude/hooks/mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。
+其他一律不做，特別是：改變 git 狀態或歷史的指令（`commit`、`add`、`reset`、`checkout`、`restore`、`switch`、`clean`、`stash`、`merge`、`rebase`、`cherry-pick`、`push`、`worktree`）、`.claude/hooks/mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。這份禁止清單與下面「不連到外面」永遠優先。方案這一批「驗證」段寫的指令，只有落在上面已列出的類別裡才跑；不在清單上、或與禁止清單衝突的（例如方案寫「在 git worktree 副本裡改壞」，但你不准用 `worktree`），不要跑，在回報裡寫明，由主對話執行。
 
 ## 不做的事
 

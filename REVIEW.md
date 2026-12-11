@@ -36,19 +36,21 @@
 
 **第一層（檔位 deep）**
 
-預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（`CLAUDE.md`、`REVIEW.md`、`VERIFY.md` 歸第二層，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。
+預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（歸第二層的見下，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。
 
-`src/`、`tests/` 裡也算第一層的：
+`src/`、`tests/`、`docs/` 裡也算第一層的：
 
-- `.env*`、金鑰的讀取、對外請求的主機設定（`providers/` 裡的連線設定）
+- `.env*`、金鑰的讀取、任何對外請求與主機設定（例如 `providers/` 裡的連線設定）
 - `migrations/`，以及任何刪除或改寫既有資料的程式
 - `engine/metrics*`、`engine/rules*`、`portfolio/`：公式、規則與損益
 - 新增或升級相依套件
 - 任何 `conftest.py`、`tests/e2e/`、任何 `*.mutations.json`
+- 會被執行的驗收腳本：`docs/mr/**/accept.sh` 與 `docs/` 底下其他可執行的檔案
 
 **第二層（檔位至少 standard，不能用 quick）**
 
-- 工作流的說明文件：`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、`.claude/skills/**/*.md`、`.claude/agents/*.md`。
+- 工作流的說明文件：`REVIEW.md`、`VERIFY.md`、`.claude/skills/**/*.md`、`.claude/agents/*.md`，以及 `docs/plans/` 底下的方案（它決定實作者能執行什麼）。
+- 代理會自動載入的指示檔，任何位置都算：`CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md`。
 - 這些檔案開頭的 frontmatter 只有 `name`、`description` 的文字改動算第二層；其他任何欄位（`tools`、`model`、`effort`、`permissionMode`、`hooks`、`allowed-tools` 等，含新增的欄位）改到就是第一層。
 
 審查機制裡的防護規則（關卡、基線檢查的守衛），預設方向必須是擋下或詢問，只放行明確認得的情況。下面三種寫法要回報為重要：
