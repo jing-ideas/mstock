@@ -40,11 +40,10 @@ argument-hint: "[start <任務說明> | finish]"
 
 ## 階段 A：開工（寫程式之前）
 
-1. **在自己的 worktree 開工。** 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在裡面寫程式。一個功能一個 worktree、一個終端機、一個對話。在主資料夾（工作區要乾淨）：
+1. **在自己的 worktree 開工。** 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在裡面寫程式。一個功能一個 worktree、一個終端機、一個對話。在主資料夾（工作區要乾淨）執行下面這行。類型用 feat、fix、refactor、docs、chore；開頭先確認主資料夾停在 main，不在 main 就整行停下（先 `git switch main`），免得從舊的 main 開工：
 
    ```bash
-   git pull --ff-only origin main        # 關卡會請使用者確認
-   wtp add -b <類型>/<名稱> main         # 類型用 feat、fix、refactor、docs、chore
+   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin main && wtp add -b <類型>/<名稱> main
    ```
 
    接著把下面這行交給使用者，在新的終端機執行（先把 `<主資料夾>` 換成實際路徑），並把使用者的原話帶過去，新的對話從第 2 步接手。用 `command wtp`，因為裝了 wtp 的殼層設定之後，`wtp` 是殼層函式，放在 `$(…)` 裡什麼都不印、結束碼還是 0。名稱打錯、沒印出路徑、或印出的就是主資料夾本身，整行都會停下，不會在原地啟動 claude。`-ef` 比的是兩個資料夾是不是同一個，所以從不同大小寫或符號連結進主資料夾，也擋得住（bash 內建的 `pwd -P` 會保留打進去的大小寫，不能拿來比）：
@@ -55,7 +54,7 @@ argument-hint: "[start <任務說明> | finish]"
 
    worktree 沒有 `.env`，一律用示範資料開發。已經在 worktree 裡時不要 `git switch main`：main 已在主資料夾檢出，git 不允許。在 worktree 的對話裡，git 指令直接在自己的資料夾執行；`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、推送、開 PR，關卡一律要求使用者確認。
 
-2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。提示檔（`review` 的補充說明檔也是）一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
+2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。原話裡有金鑰、帳號、持倉（代號加股數、成本、損益）或其他真實資料，先換成虛構的值或「〔已刪去：持倉〕」再寫進提示與方案，並告訴使用者改了哪裡：提示會送到 Gemini，方案會提交、推到 GitHub。提示檔（`review` 的補充說明檔也是）一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
 
    ```bash
    .claude/skills/mr/consult-agy.sh prompt-dir
@@ -169,11 +168,10 @@ argument-hint: "[start <任務說明> | finish]"
    5. 有代管平台時，合併在平台上做。代理不在本機合併進主分支，也不推送主分支。使用者在平台的 MR 頁面按合併；或使用者明確說合併後，代理執行 `gh pr merge <編號> --merge`（`glab mr merge <編號>`），關卡會請使用者確認。主分支在平台上要設分支保護：只能經由 MR 合併，不能直接推送或強制推送。
    6. 沒有代管平台時，只有使用者明確說合併才合併。這要在主資料夾的終端機做（使用者自己，或在主資料夾啟動的對話），單獨執行 `git merge --no-ff <分支>`，關卡會請使用者確認。不要在 worktree 的對話裡 `cd <主資料夾> && git merge`。
 
-7. **合併之後。** 在主資料夾的終端機執行（使用者自己，或在主資料夾啟動的對話；不要在 worktree 的對話裡 `cd` 過去），這個 worktree 的對話先結束：
+7. **合併之後。** 這個 worktree 的對話先結束，由使用者在主資料夾的終端機執行下面這行（不要在 worktree 的對話裡 `cd` 過去）。主資料夾不在 main 就整行停下；`wtp remove --with-branch` 把 worktree 與分支一起刪掉，分支還沒合併時不會刪：
 
    ```bash
-   git pull --ff-only origin main        # 只有設了遠端才需要；關卡會請使用者確認
-   wtp remove --with-branch <分支>       # 把 worktree 與分支一起刪掉
+   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin main && wtp remove --with-branch <分支>
    ```
 
 ## 合併之後發現問題

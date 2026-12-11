@@ -36,7 +36,7 @@
 
 **第一層（檔位 deep）**
 
-預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（歸第二層的見下，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。
+預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（歸第二層的見下，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。但 frontmatter 的 `tools` 含 Bash、Edit 或 Write 的子代理定義，整份都是第一層：正文寫的可執行與禁止清單，就是它實際的權限。
 
 `src/`、`tests/`、`docs/` 裡也算第一層的：
 

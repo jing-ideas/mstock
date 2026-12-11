@@ -29,10 +29,10 @@ effort: xhigh
 
 - 唯讀的 git：`status`、`diff`、`log`、`show`、`ls-files`、`rev-parse`、`ls-tree`、`cat-file`。
 - 測試與檢查：`scripts/verify.sh`、`scripts/verify-full.sh`、`scripts/e2e.sh`、`tests/e2e/*.sh`、各自我測試（`bash <腳本>.test.sh`）、`python3 .claude/skills/mr/mutate.py <清單>`、`uv run pytest`、`uv run ruff`、`uv run stockwatch …`（只用 `--demo` 示範資料）。
-- 檔案與行程：`chmod +x`（只用在工作區內）；`rm`、`rm -rf` 只刪工作區內自己建的檔案、方案這一批明列要刪除的檔案，以及自己用 `mktemp -d` 建的暫存資料夾；`kill` 只結束自己啟動的背景程式。
+- 檔案與行程：`chmod +x`（只用在工作區內）；`rm`、`rm -rf` 只刪工作區內自己建的檔案、方案這一批明列要刪除、在工作區內的檔案，以及自己用 `mktemp -d` 建的暫存資料夾；`kill` 只結束自己啟動的背景程式。
 - `mktemp -d`，以及只讀檔的指令（`ls`、`grep`、`diff` 之類）。本機的連線檢查用 `curl --noproxy '*'`。
 
-其他一律不做，特別是：改變 git 狀態或歷史的指令（`commit`、`add`、`reset`、`checkout`、`restore`、`switch`、`clean`、`stash`、`merge`、`rebase`、`cherry-pick`、`push`、`worktree`）、`.claude/hooks/mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。這份禁止清單與下面「不連到外面」永遠優先。方案這一批「驗證」段寫的指令，只有落在上面已列出的類別裡才跑；不在清單上、或與禁止清單衝突的（例如方案寫「在 git worktree 副本裡改壞」，但你不准用 `worktree`），不要跑，在回報裡寫明，由主對話執行。
+其他一律不做，特別是：改變 git 狀態或歷史的指令（`commit`、`add`、`reset`、`checkout`、`restore`、`switch`、`clean`、`stash`、`merge`、`rebase`、`cherry-pick`、`push`、`worktree`）、`.claude/hooks/mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`。這份禁止清單與下面「不做的事」永遠優先。方案這一批「驗證」段寫的指令，只有落在上面已列出的類別裡才跑；不在清單上、或與禁止清單衝突的（例如方案寫「在 git worktree 副本裡改壞」，但你不准用 `worktree`），不要跑，在回報裡寫明，由主對話執行。
 
 ## 不做的事
 
