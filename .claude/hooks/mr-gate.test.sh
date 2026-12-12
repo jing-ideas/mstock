@@ -196,7 +196,8 @@ expect ask   "在 main 上，只是印出含有 git commit 的文字：認不得
 ns="寫法不是標準寫法"
 for c in 'git --no-pager commit -m x' 'git -P commit -m x' 'command git commit -m x' 'LANG=C git commit -m x' \
          'git "commit" -m x' 'env git commit -m x' 'time git commit -m x' 'git --no-pager merge --no-ff feat/y' \
-         'command git merge --no-ff feat/y' 'git --no-pager pull' 'LANG=C git rebase main' 'command git cherry-pick abc1234'; do
+         'command git merge --no-ff feat/y' 'git --no-pager pull' 'LANG=C git rebase main' 'command git cherry-pick abc1234' \
+         'git --no-pager 2>&1 commit -m x' 'git --no-pager 2>&1 merge --no-ff feat/y'; do
   expect ask "在 main 上，認得是提交、合併或改寫歷史，卻不是標準寫法：$c" "$c" "$ns"
 done
 expect ask   "標準寫法的提交在前、非標準寫法在後，後面那段也要認得" 'git status && LANG=C git commit -m x' "$ns"
@@ -266,6 +267,7 @@ expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值裡有 ; 與�
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是 \"user.name=A&B\"，提交要問" 'git -c "user.name=A&B" commit -m x' "$other"
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，push 開頭的子指令（pushall 這類自訂別名）也要問" 'git pushall origin feat/x' "$other"
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，git 與 push 之間夾著不像選項的字（git log push 這類）也要問" 'git log push origin feat/x' "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是含管線的指令替換，強制推送要問" 'git -c user.name=$(git config user.name | tr a-z A-Z) push --force origin feat/x' "$other"
 expect_at allow "$ext" "$repo" "cwd 在別的版本庫，不是關卡要判斷的指令照放行" 'git status'
 expect_same "cwd 在別的版本庫時，它的設定檔沒有被執行（沒有留下記號檔）" "$([ -e "$marker" ] && echo 有 || echo 沒有)" 沒有
 # 專案停在已蓋章的功能分支（CLAUDE_PROJECT_DIR 指向 ${wt}，feat/wt 已蓋章），指令卻在另一份 clone、巢狀或不相干的版本庫裡執行。
@@ -477,7 +479,8 @@ expect_at ask   "$wt" "$repo" "-Rm 這種黏在一起的選項，R 要看得到"
 mg="在代管平台上合併 MR 需要你本人確認"
 for c in 'gh pr merge 12' 'command gh pr merge 12' 'env gh pr merge 12' 'gh -R owner/other pr merge 12' \
          'gh -R "a&b" pr merge 12' 'gh pr -R "a|b" merge 12' \
-         '/opt/homebrew/bin/gh pr merge 12' 'FOO=1 gh pr merge 12' 'glab mr merge 12' 'time glab mr merge 12' '(gh pr merge 12)' 'gh pr merge 12;echo ok'; do
+         '/opt/homebrew/bin/gh pr merge 12' 'FOO=1 gh pr merge 12' 'glab mr merge 12' 'time glab mr merge 12' '(gh pr merge 12)' 'gh pr merge 12;echo ok' \
+         'glab mr accept 12'; do
   expect_at ask "$wt" "$repo" "合併 MR 一律要問：$c" "$c" "$mg"
 done
 run_dir=$nogit
@@ -566,6 +569,21 @@ expect ask   "-c 的值是引號包住、中間換行的"                       
 expect ask   "-c 的值裡有引號包住的 &"                              'git -c "user.name=A & B" push origin main' "$tomain"
 expect ask   "-c 的值裡有雙引號包住的跳脫引號"                      'git -c "user.name=A \"B & C\" D" push origin main' "$tomain"
 expect ask   "-c 的值裡的 & 用反斜線跳脫"                           'git -c user.name=A\&B push origin main' "$tomain"
+# git 與 push 之間有含 & 的重導向（2>&1、>&2）：重導向不是指令的分隔，照樣認得是推送。
+expect ask   "git 與 push 之間有 2>&1，強制推送 main"               'git --no-pager 2>&1 push --force origin main' "$tomain"
+expect ask   "-c 的值後面黏著 >&2，強制推送 main"                    'git -c x=1>&2 push --force origin main' "$tomain"
+expect ask   "全域選項後面黏著 >&2，強制推送 main"                   'git --no-pager>&2 push --force origin main' "$tomain"
+# 預設詢問：git 與 push 之間的東西認不出形狀（重導向、指令替換裡又夾著引號），只要同一段看得到 git … push 就當成推送。
+expect ask   "git 與 push 之間只有重導向，強制推送 main"             'git 2>/dev/null push --force origin main' "$tomain"
+expect ask   "-c 的值是指令替換，推送 main"                          'git -c http.extraHeader=$(cat hdr.txt) push origin main' "$tomain"
+expect ask   "-c 的值是指令替換，裡面又有引號"                       'git -c x="$(echo "a b")" push --force origin main' "$tomain"
+expect ask   "-c 的值是指令替換，裡面的引號包著空格"                 'git -c user.name="$(git log -1 --format="%an %ae")" push origin main' "$tomain"
+expect ask   "前面一段是 git stash push（例外），後面那段的推送照樣要問" 'git stash push && git 2>/dev/null push origin main' "$tomain"
+expect allow "對照：git stash push 加重導向，不是推送"              'git stash push 2>&1'
+expect allow "對照：git log --grep push 加重導向，不是推送"         'git log --grep push 2>&1'
+expect allow "對照：標準寫法的推送加 2>&1，放行"                    'git push -u origin feat/x 2>&1'
+# push 的參數到換行為止：下一行的 main 不是這次推送的參數，理由要寫「不是標準寫法」。
+expect ask   "強制推送，下一行才有 main"                             "git push -f origin feat/x${NL}echo main" "$odd"
 # 對照組：標準寫法與不是推送的指令照樣放行。
 expect allow "對照：標準寫法的推送，放行"                          'git push -u origin feat/x'
 expect allow "對照：git status 放行"                               'git status'

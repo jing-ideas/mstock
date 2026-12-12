@@ -1559,8 +1559,8 @@
       "name": "GATED_HOST_MERGE 的 pr 與 merge 之間不認得引號包住的 ;&|",
       "replace": [
         [
-          "(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?merge${ENDW}\"",
-          "(pr|mr)[[:space:]]+merge${ENDW}\""
+          "(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?(merge|accept)${ENDW}\"",
+          "(pr|mr)[[:space:]]+(merge|accept)${ENDW}\""
         ]
       ]
     },
@@ -1642,6 +1642,69 @@
         [
           "    ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\"\n  fi",
           "    case \"$input\" in *git*|*gh*|*glab*) ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\" ;; esac\n    exit 0\n  fi"
+        ]
+      ]
+    },
+    {
+      "name": "重導向裡的 & 當成指令的分隔（git --no-pager 2>&1 push 認不出是推送）",
+      "replace": [
+        [
+          "QSPAN=\"${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_REDIR}|${Q_SUB}\"",
+          "QSPAN=\"${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_SUB}\""
+        ]
+      ]
+    },
+    {
+      "name": "指令替換裡的 | 當成指令的分隔（-c 的值是 $(… | …) 時認不出要判斷的指令）",
+      "replace": [
+        [
+          "QSPAN=\"${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_REDIR}|${Q_SUB}\"",
+          "QSPAN=\"${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_REDIR}\""
+        ]
+      ]
+    },
+    {
+      "name": "GATED_PUSH 認不出形狀的推送就放行（沒有預設詢問）",
+      "replace": [
+        [
+          "  if [ -z \"$bad\" ]; then\n    local lrest=$rest lm",
+          "  if false; then\n    local lrest=$rest lm"
+        ]
+      ]
+    },
+    {
+      "name": "不是推送的例外放得太寬（任何 git … push 都當成例外）",
+      "replace": [
+        [
+          "NOT_PUSH=\"^[^[:alnum:]_.-]?git[[:blank:]]+(stash|log|grep|show|diff)[[:blank:]]\"",
+          "NOT_PUSH=\"git\""
+        ]
+      ]
+    },
+    {
+      "name": "前面一段是例外時，後面那段的推送跟著放行",
+      "replace": [
+        [
+          "if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/\"$lm\"/:}; continue; fi",
+          "if [[ $lm =~ $NOT_PUSH ]]; then break; fi"
+        ]
+      ]
+    },
+    {
+      "name": "glab mr accept（合併的別名）不認得",
+      "replace": [
+        [
+          "(merge|accept)${ENDW}\"",
+          "merge${ENDW}\""
+        ]
+      ]
+    },
+    {
+      "name": "push 的參數跨過換行（下一行的 main 讓理由寫成推送 main）",
+      "replace": [
+        [
+          "ARGSPAN=\"([^;&|)\\\\\\\\${NL}]|${QSPAN})*\"",
+          "ARGSPAN=\"([^;&|)\\\\\\\\]|${QSPAN})*\""
         ]
       ]
     }

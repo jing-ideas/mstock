@@ -202,11 +202,16 @@ GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'
 Q_DQ='"([^"\\]|\\.)*"'
 Q_SQ="'[^']*'"
 Q_ESC='\\.'
-QSPAN="${Q_DQ}|${Q_SQ}|${Q_ESC}"
+# 重導向裡的 &（2>&1、>&2、&>檔案）與 >| 不是指令的分隔，算一個單位。
+Q_REDIR='[<>]&|&>|>\|'
+# 指令替換 $(…)（不含巢狀的括號）與反引號：裡面的 | ; & 屬於替換裡的指令，不是這一段的分隔。
+Q_SUB='\$\([^()]*\)|`[^`]*`'
+QSPAN="${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_REDIR}|${Q_SUB}"
 OPTSPAN="([^;&|\"'\\\\]|${QSPAN})*"    # 一個指令段落裡的任何文字（可以是空的）
-# 推送指令 push 後面的參數，只用來看有沒有點名主分支。右括號也算結尾：(git push origin x) 的 ) 之後不算它的參數。
+# 推送指令 push 後面的參數，只用來看有沒有點名主分支。右括號與換行也算結尾：(git push origin x) 的 ) 之後、
+# 下一行的文字都不算它的參數（否則下一行的 echo main 會讓詢問的理由寫成「推送 main」）。
 # 引號字元也可以當一般字元：沒有成對的引號時（bash -c 'git push origin main'）照樣取到行尾；成對的引號裡的 ; & | 另外跨得過去。
-ARGSPAN="([^;&|)\\\\]|${QSPAN})*"
+ARGSPAN="([^;&|)\\\\${NL}]|${QSPAN})*"
 # 一個殼層「字」裡的一個單位（不含空白與引號外的 ; & |）：全域選項與它的值用。值可以從字的中間開始有引號：
 # user.name="Carl Chan"。WFIRST 是不以連字號開頭的字的第一個單位。
 WCH="[^[:space:];&|\"'\\\\]|${QSPAN}"
@@ -216,11 +221,16 @@ GVAL="(${WFIRST})(${WCH})*"            # 全域選項後面隔著空格接的值
 GATED_GIT="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?(${GIT_SUBS_NOPUSH}|push)${ENDW}"
 GATED_GIT_NOPUSH="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?(${GIT_SUBS_NOPUSH})${ENDW}"
 GATED_HOST_CREATE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]](${OPTSPAN}[[:space:]\"'])?(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?(create|new)${ENDW}"
-GATED_HOST_MERGE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]](${OPTSPAN}[[:space:]\"'])?(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?merge${ENDW}"
+GATED_HOST_MERGE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]](${OPTSPAN}[[:space:]\"'])?(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?(merge|accept)${ENDW}"
 # 推送的偵測刻意比標準寫法寬（推送另有一套完整的檢查），說明見 hook 裡推送的那一節。
 # 與上面幾個不同，git 與 push 之間只認「全域選項（可接一個值）」，不是任何文字：git stash push、
 # git log --grep push 不是推送。push 後面不要求結尾，所以 push 開頭的子指令（例如自訂別名 pushf）也算。
 GATED_PUSH="(^|[^[:alnum:]_.-])git([[:space:]]+${GOPT}([[:space:]]+${GVAL})?)*[[:space:]]+push([[:space:]]${ARGSPAN})?"
+# GATED_PUSH 認不出、但同一段裡看得到 git … push 的：一律當成推送（預設詢問）。例如 git 與 push 之間
+# 有重導向（git 2>/dev/null push）、值裡的指令替換又夾著引號（-c x="$(echo "a b")"）。
+# 例外只有明確知道不是推送的：git stash push，以及 git log、grep、show、diff 後面的 push（只是參數）。
+LOOSE_PUSH="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?push${ENDW}${ARGSPAN}"
+NOT_PUSH="^[^[:alnum:]_.-]?git[[:blank:]]+(stash|log|grep|show|diff)[[:blank:]]"
 hasf() { [[ $JOINED =~ $1 ]]; }
 is_gated() {
   hasf "$GATED_GIT" || hasf "$GATED_HOST_CREATE" || hasf "$GATED_HOST_MERGE" || hasf "$GATED_PUSH"
@@ -462,6 +472,15 @@ hook() {
   done
   # 用 bash 的 =~ 對整段文字比對，不逐行：引號裡可以有換行（git -c "a=1<換行>2" push），逐行會把它切斷。
   if [ -z "$bad" ] && [[ $rest =~ $GATED_PUSH ]]; then bad=${BASH_REMATCH[0]}; fi
+  # 預設詢問：GATED_PUSH 的形狀認不出，但看得到 git … push。每一個都要看：前面一個是例外，不能讓後面的跟著放行。
+  if [ -z "$bad" ]; then
+    local lrest=$rest lm
+    while [[ $lrest =~ $LOOSE_PUSH ]]; do
+      lm=${BASH_REMATCH[0]}
+      if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/"$lm"/:}; continue; fi
+      bad=$lm; break
+    done
+  fi
   [ -n "$bad" ] || exit 0
   if [ "$effective" = "$MAIN_BRANCH" ] \
      || printf '%s\n' "$bad" | grep -Eq -- "[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\$)"; then
