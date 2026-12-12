@@ -584,6 +584,13 @@ expect allow "對照：git log --grep push 加重導向，不是推送"         
 expect allow "對照：標準寫法的推送加 2>&1，放行"                    'git push -u origin feat/x 2>&1'
 # push 的參數到換行為止：下一行的 main 不是這次推送的參數，理由要寫「不是標準寫法」。
 expect ask   "強制推送，下一行才有 main"                             "git push -f origin feat/x${NL}echo main" "$odd"
+# push 開頭的子指令（自訂別名 pushall 這類）：備用的偵測只認完整的 push，這種寫法靠精確的偵測認出來。
+# 每一種前置寫法各一條：環境變數、全域選項、選項隔著空格的值、引號包住的值。
+expect ask   "push 開頭的自訂別名"                                   'git pushall origin feat/x' "$odd"
+expect ask   "前面帶環境變數的 push 開頭別名"                        'HTTPS_PROXY=http://proxy.example:8080 git pushall origin feat/x' "$odd"
+expect ask   "git 與 push 開頭別名之間有全域選項"                     'git --no-pager pushall origin feat/x' "$odd"
+expect ask   "全域選項隔著空格接值，再接 push 開頭別名"               'git --namespace ns pushall origin feat/x' "$odd"
+expect ask   "全域選項的值包在引號裡，再接 push 開頭別名"             'git -c "user.name=示範 用" pushall origin feat/x' "$odd"
 # 對照組：標準寫法與不是推送的指令照樣放行。
 expect allow "對照：標準寫法的推送，放行"                          'git push -u origin feat/x'
 expect allow "對照：git status 放行"                               'git status'
