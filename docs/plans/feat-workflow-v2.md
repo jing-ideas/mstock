@@ -145,6 +145,18 @@ AGY_MODEL="gemini-4-neon-xhigh"
 2. `mutate.py` 的 `scratch_base(spec)` 只拿 `spec["source"]` 算雜湊，兩個 worktree 同時對同一個檔案跑反向檢查時會搶同一個鎖，第二個會說「另一個反向檢查正在對…執行」並結束。改成 `scratch_base(root, spec)`，雜湊 `f"{root.resolve()}:{spec['source']}"`；呼叫處傳入 `root`。保留「同一個位置重複使用」的設計（docstring 有說明原因）。
    測試：兩份不同位置的版本庫副本，同時對同名的檔案跑 `mutate.py`（測試指令會停 2 秒，確保時間重疊），兩個都要成功。反向檢查清單加一項：雜湊不含 `root`。
 
+#### 審查後的修正（第 1、2 輪）
+
+上面第 1 點「先用 cwd」的做法被審查推翻：cwd 指到外部版本庫時，關卡會載入那裡的設定檔，等於讓別的版本庫改寫規則。最後的做法：
+
+- 版本庫以 `CLAUDE_PROJECT_DIR`（專案）為準。cwd 是同一個版本庫的 worktree（git common dir 相同）才改用 cwd；設定檔只從專案載入。
+- cwd 在別的版本庫（另一份複本、巢狀版本庫）時，要判斷的指令一律詢問，不拿專案的分支頂替（第 2 輪找到：頂替時，外部複本設了 `remote.origin.push` 就能推到遠端的 main）。
+- 先跑 deny 規則（在 main 上提交、合併未蓋章分支、未蓋章開 PR），之後才看「換資料夾」：指令裡有 `cd`、`git -C`、`--git-dir`、`--work-tree`、`env --chdir`、`GIT_DIR` 這類寫法就詢問。提交訊息、PR 標題這類引號裡的文字不算。
+- 認得是要判斷的指令（提交、合併、改寫歷史、推送、開或合併 PR），卻不是標準寫法時詢問（例如 `command gh pr create`、`LANG=C git commit` 在 main 上、`GH_REPO=…`）。
+- 找不到版本庫、專案錨點失效、沒有 `jq`：要判斷的指令詢問。
+- 使用者決定：刻意偽裝的寫法（引號拆字、別名、`eval`、包一層直譯器）不再列舉追，記成已知限制，另開 MR 改成在 git 端檢查。
+- `mutate.py` 的雜湊改成版本庫實體路徑與檔名以 NUL 分隔（冒號會撞名）。
+
 驗證：`bash .claude/hooks/mr-gate.test.sh`、`bash .claude/skills/mr/mutate.test.sh` 全過；兩份反向檢查清單全部被抓到。
 
 ### 批次 3：wtp、e2e、蓋章時跑 e2e

@@ -11,14 +11,24 @@
 #   2. 分支沒有蓋章，或蓋章之後又有新提交，就不能提 MR，也不能合併進主分支。
 #   3. 合併進主分支，交給使用者本人確認。
 #      推送只放行一種標準寫法：git push [-u] <遠端> <已存在的本機功能分支>。
-#      其餘的推送（主分支、強制推送、認不得的寫法）一律交給使用者本人確認。
+#      其餘的推送（主分支、強制推送、認不得的寫法）都交給使用者本人確認。
 #
-# hook 模式判斷「指令作用在哪裡」的原則：只認得出來的才放行，認不得的一律問使用者。
+# 關卡能擋什麼、不能擋什麼：
+#   關卡讀的是指令的文字，不是 git 真正執行的動作。常見的寫法認得出來；
+#   刻意偽裝的寫法（用引號或反斜線拆開字、殼層別名、eval、find -execdir、用 python 或 bash -c 包一層、
+#   git -c alias.*、GIT_CONFIG_COUNT 之類的設定注入、git update-ref、git branch -f、gh api …/merge）擋不住。
+#   遠端的保護要靠代管平台的分支保護；這支關卡負責擋住不小心與常見的錯誤寫法。
+#
+# hook 模式判斷「指令作用在哪裡」的原則：認得是要判斷的指令，卻認不出標準寫法，就問使用者，不放行。
 #   - 專案版本庫由 CLAUDE_PROJECT_DIR 決定，設定檔（.claude/mr.conf）只從那裡載入。
-#     指令的 cwd 只有在它屬於同一個版本庫（同一個 git common dir，也就是專案的某個 worktree）
-#     時才採用，用來決定檢查哪個分支；在別的版本庫裡不採用，它的分支與設定都不能替本專案放行。
+#     指令的 cwd 屬於同一個版本庫（同一個 git common dir，也就是專案的某個 worktree）時，
+#     用它來決定檢查哪個分支。cwd 在別的版本庫裡，指令其實是在那裡執行：它的分支與設定
+#     都不能替本專案放行，也沒辦法拿專案的分支去判斷它，所以關卡要判斷的指令要問使用者。
+#   - CLAUDE_PROJECT_DIR 有設卻查不到版本庫，同樣問，不退回別的資料夾。
 #   - 指令自己換了資料夾或版本庫（cd、pushd、git -C、--git-dir、--work-tree、GIT_DIR=…），
-#     關卡不解析目標，一律問使用者。
+#     關卡不解析目標，要問使用者。但照目前位置就該擋下的規則（在 main 上提交、合併或提出沒蓋章的分支）
+#     先判斷：命中就擋下，不因為換了資料夾而改成詢問。
+#   - 沒有 jq 就讀不出指令內容，所有指令都問使用者。
 #
 # 成果證據：每個 MR 要從使用者看得到的地方（畫面、指令輸出、報告）拿出證據。
 # 證據由 MR 自己的驗收腳本產生，放在 <MR_DOC_DIR>/<分支名>/ 底下。
@@ -147,7 +157,7 @@ ask() {
 }
 
 CMD=""
-has() { printf '%s\n' "$CMD" | grep -Eq -- "$1"; }
+has() { printf '%s\n' "$JOINED" | grep -Eq -- "$1"; }
 
 # 標準寫法的推送：一個完整的指令，只有「git push [-u] <遠端> <分支>」，後面最多接 2>&1。
 #   - 前面是指令的開頭：整條指令的開頭，或接在 ; && || | ( 換行之後，而且這些符號沒有被反斜線跳脫、
@@ -168,13 +178,28 @@ routine_branch() {  # routine_branch <分支>
   [ "$1" != "$MAIN_BRANCH" ] && [ "$(git for-each-ref --format='%(refname)' "refs/heads/$1")" = "refs/heads/$1" ]
 }
 
+# 子指令名稱的結尾：後面不是字母、數字、底線、句點、連字號，或已經是指令的結尾。
+# 所以 git commit;echo、(git pull)、git am<x.patch、git push" 的子指令都有結尾，git commit-tree 沒有。
+ENDW='([^[:alnum:]_.-]|$)'
+
 # 指令是不是關卡要判斷的種類：提交、合併、改寫歷史、推送，以及在代管平台上建立或合併 MR。
-# 粗略偵測，寧可多抓：多抓只是多問一次，漏抓會讓規則被繞過。git 與子指令之間可以隔著任何選項。
+# 粗略偵測，寧可多抓：多抓只是多問一次，漏抓會讓規則被繞過。git 與子指令之間可以隔著任何選項，
+# 子指令前面可以是空白或引號（git "commit"）。
+# 偵測看的是 JOINED（跳脫的換行已經接起來），整條指令當成一段：bash 的 =~ 裡，[^;&|] 與 [[:space:]]
+# 都跨得過換行。換行可以出現在引號裡（git -c "a=1<換行>2" -C <別處> commit），不能因為跨行就認不出來；
+# 兩個指令分在兩行時也會被當成同一段，結果只是多問一次。
 JOINED=""
-GATED_GIT='(^|[^[:alnum:]_.-])git[^;&|]*[[:space:]](commit|merge|cherry-pick|revert|rebase|pull|am|reset|push)([[:space:]]|$)'
-GATED_HOST='(^|[^[:alnum:]_.-])(gh|glab)[^;&|]*[[:space:]](pr|mr)[[:space:]]+([^;&|]*[[:space:]])?(create|merge)([[:space:]]|$)'
-hasj() { printf '%s\n' "$JOINED" | grep -Eq -- "$1"; }
-is_gated() { hasj "$GATED_GIT" || hasj "$GATED_HOST"; }
+GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'
+GATED_GIT="(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]\"'])?(${GIT_SUBS_NOPUSH}|push)${ENDW}"
+GATED_GIT_NOPUSH="(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]\"'])?(${GIT_SUBS_NOPUSH})${ENDW}"
+GATED_HOST_CREATE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]]([^;&|]*[[:space:]\"'])?(pr|mr)[[:space:]]+([^;&|]*[[:space:]])?create${ENDW}"
+GATED_HOST_MERGE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]]([^;&|]*[[:space:]\"'])?(pr|mr)[[:space:]]+([^;&|]*[[:space:]])?merge${ENDW}"
+# 推送的偵測刻意比標準寫法寬（推送另有一套完整的檢查），說明見 hook 裡推送的那一節。
+GATED_PUSH="(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]*([[:space:]]+(\"[^\"]*\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?"
+hasf() { [[ $JOINED =~ $1 ]]; }
+is_gated() {
+  hasf "$GATED_GIT" || hasf "$GATED_HOST_CREATE" || hasf "$GATED_HOST_MERGE"
+}
 
 # 指令自己換了資料夾或版本庫：cd、pushd、popd，git 的 -C、--git-dir、--work-tree（env 的 --chdir 也算），
 # 以及 GIT_DIR、GIT_COMMON_DIR、GIT_WORK_TREE 這類指定位置的環境變數。這裡不解析目標資料夾，只認得「有換」。
@@ -183,6 +208,48 @@ DIR_SWITCH='(^|[^[:alnum:]_./-])(cd|pushd|popd)([^[:alnum:]_./-]|$)|(^|[[:space:
 # 提 MR 時指定了別的分支或倉庫（--head、-H、--repo、-R；glab 是 --source-branch、-s）。
 # 短選項可以合併或黏著值（-fH、-Rowner/repo），所以只要單破折號的字裡有 H、R、s 就算。
 PR_RETARGET='(^|[[:space:]])(--(head|repo|source-branch)([=[:space:]]|$)|-[A-Za-z]*[HRs])'
+# 環境變數也可以指定平台、倉庫與主機（GH_REPO、GH_HOST、GITLAB_HOST……），比照 --repo。
+HOST_ENV='(^|[^[:alnum:]_])(GH|GLAB|GITLAB)_[A-Z_]*='
+# 選項被引號或反斜線包住、拆開（'--head'、"-R"、--head\=x）：看不出它是什麼，不當成標準寫法。
+SUSPECT_FLAG='["'"'"']-|(^|[[:space:]])-[-[:alnum:]_]*["'"'"'\\]'
+
+# 「純文字」選項的值：提交訊息、MR 標題與內文。裡面常有 cd、-C、-R 這些字，不是在換資料夾。
+# 只認得這幾個選項，其餘的引號都不動（bash -c "cd …" 的引號裡是真的指令）。
+# 雙引號的值裡面有 $、反引號或反斜線時不拿掉：那裡面可能有指令替換，或是這條簡單的規則看不懂的跳脫。
+# 例外是 -m "$(cat <<'EOF' … EOF)" 這種寫法：定界字有加單引號時，內文不會被展開，可以拿掉。
+# 認得不了的引號文字會留在原處，結果只是多問一次，不會因此放行。
+TXT_OPTS='-[A-Za-z]*m|--message|--title|-t|--body|-b|--description|-d'
+TXT_DOC='(^|[[:space:]])('"$TXT_OPTS"')([[:space:]]+|=)"\$\(cat[[:blank:]]+<<-?[[:blank:]]*'"'"'[A-Za-z_]+'"'"'[[:blank:]]*'"$NL"'[^"$`\\]*'"$NL"'[A-Za-z_]+[[:blank:]]*'"$NL"'[[:space:]]*\)"'
+TXT_PLAIN='(^|[[:space:]])('"$TXT_OPTS"')([[:space:]]+|=)("[^"$`\\]*"|'"'"'[^'"'"']*'"'"')'
+TXT=""
+# 把純文字選項的引號值換成 Q，結果放在 TXT。選項本身留著：-Rm 這種黏在一起的寫法要讓 PR_RETARGET 看得到 R。
+strip_text_opts() {  # strip_text_opts <文字>
+  local s=$1 re m
+  for re in "$TXT_DOC" "$TXT_PLAIN"; do
+    while [[ $s =~ $re ]]; do
+      m=${BASH_REMATCH[0]}
+      s=${s/"$m"/${BASH_REMATCH[1]}${BASH_REMATCH[2]} Q}
+    done
+  done
+  TXT=$s
+}
+
+# 標準寫法的指令段落（bash 的 =~ 版）：指令開頭的符號加上 git 或 gh。換行也是指令的分隔，
+# 所以空白只認空格與定位字元。用來「認得標準寫法並把它拿掉」：拿掉之後剩下的文字裡
+# 還看得到要判斷的指令，就是認不得的寫法（前面有環境變數、command、time，帶路徑、全域選項等）。
+SB='(^|[;&|({'"$NL"']|\$\()[[:blank:]]*'
+GB="${SB}([^[:space:];&|]*/)?git([[:blank:]]+-[cC][[:blank:]]+[^[:space:]]+)*[[:blank:]]+"
+STD_SEGMENT="${GB}(${GIT_SUBS_NOPUSH})${ENDW}|${SB}(gh[[:blank:]]+pr|glab[[:blank:]]+mr)[[:blank:]]+create${ENDW}"
+LEFTOVER=""
+leave_nonstandard() {  # 看的是 TXT：提交訊息、MR 標題與內文裡提到的 gh pr create 只是文字
+  local rest=$TXT m pre re="^(.*)(${STD_SEGMENT})"
+  while [[ $rest =~ $re ]]; do
+    m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}
+    # 換成「:」。由右往左拿，每一段連自己的開頭符號（; & | ( 換行）一起換掉，左邊的段落不受影響。
+    rest="${pre}:${rest#"$m"}"
+  done
+  LEFTOVER=$rest
+}
 
 hook() {
   local input cwd=""
@@ -191,58 +258,68 @@ hook() {
     CMD=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
     cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
   else
-    # 沒有 jq 就讀不出指令與 cwd，所有規則都沒辦法判斷。不能把整段 JSON 當成指令去比對
-    # （那樣每條規則都會失效）。輸入裡提到 git、gh、glab 的一律要使用者確認。
-    case "$input" in
-      *git*|*gh*|*glab*) ask "找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。" ;;
-    esac
-    exit 0
+    # 沒有 jq 就讀不出指令與 cwd，所有規則都沒辦法判斷，也不能把整段 JSON 當成指令去比對
+    # （那樣每條規則都會失效），所以問使用者。
+    # 不用「輸入有沒有提到 git」來分辨：真實的輸入裡，cwd、transcript_path 這些欄位的路徑
+    # 常常就含有 git（例如 git-project），那樣的分辨等於沒有分辨。
+    ask "找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。"
   fi
-  case "$CMD" in *git*|*gh*|*glab*) ;; *) exit 0 ;; esac
+  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「-C」是同一個指令。
+  JOINED=${CMD//"\\$NL"/}
+  case "$JOINED" in *git*|*gh*|*glab*) ;; *) exit 0 ;; esac
+  local gated=""
+  ! is_gated || gated=1
+  strip_text_opts "$JOINED"
 
   # S：一個指令的開頭（行首，或接在 ; & | ( 之後）。
   # G：git（可帶路徑，例如 /usr/bin/git）加上可能的 -C、-c 選項。
   local S='(^|[;&|({]|\$\()[[:space:]]*'
   local G="${S}([^[:space:];&|]*/)?git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+)*[[:space:]]+"
 
-  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「-C」是同一個指令。
-  JOINED=${CMD//"\\$NL"/}
-
-  # 指令自己換了資料夾或版本庫，就不能假設它作用在 cwd 或專案版本庫目前的分支上。
-  # 關卡不解析目標資料夾（寫法列舉不完），凡是關卡要判斷的指令，只要出現任何換資料夾的寫法就問。
-  if is_gated && hasj "$DIR_SWITCH"; then
-    ask "這條指令自己換了資料夾或版本庫（cd、pushd、git -C、--git-dir、--work-tree、GIT_DIR 等），關卡不解析目標，沒辦法知道它作用在哪個分支，需要你本人確認。"
-  fi
-
   # 判斷要檢查哪個版本庫、哪個分支。信任的依據是 CLAUDE_PROJECT_DIR 指向的專案版本庫：
   #   - 設定檔只從專案版本庫載入。cwd 所在的版本庫若不是專案，不能因為對話 cd 進去就執行它的設定檔，
   #     也不能拿它的分支、git 設定替本專案放行。
-  #   - cwd 只有在屬於同一個版本庫（git common dir 相同，也就是專案的某個 worktree）時才採用：
+  #   - cwd 屬於同一個版本庫（git common dir 相同，也就是專案的某個 worktree）時採用：
   #     桌面版的 worktree 對話，以及對話中途切換 worktree 之後，CLAUDE_PROJECT_DIR 仍指向主資料夾，
   #     只有 cwd 跟著指令走。先看 CLAUDE_PROJECT_DIR 的話，會拿主資料夾的分支判斷 worktree 裡的指令：
   #     可能誤擋 worktree 裡的提交，也可能讓還沒蓋章的分支提出 MR。
-  #   - 其餘情況（cwd 是空的、不在任何版本庫、屬於別的版本庫）用專案版本庫本身。
-  # CLAUDE_PROJECT_DIR 沒設、或不是版本庫，才退回 cwd，再退回這個行程自己所在的資料夾；
-  # 這兩個沒有信任的依據，所以不載入它們的設定檔（用預設值）。
-  # 退路的值都要先確定不是空的：enter_repo 收到空字串時會改用 ${PWD}，等於跳過了後面的退路。
-  # started 要在第一次進入資料夾之前記下來：失敗的 enter_repo 可能已經 cd 到別處。
+  #   - cwd 是空的、或不在任何版本庫裡：git 指令在那裡本來就跑不起來，用專案版本庫判斷。
+  #   - cwd 在別的版本庫裡：指令實際是在那個版本庫執行。它的分支、remote.*.push、push.default
+  #     都和專案無關，拿專案的分支判斷會放行不該放行的指令（例如那裡停在 main 提交、合併，
+  #     或那裡的設定讓 git push origin feat/x 推到遠端的 main），所以要問使用者，也不載入它的設定檔。
+  #   - CLAUDE_PROJECT_DIR 有設卻查不到版本庫（或進不去）：不知道專案在哪裡，不退回別的資料夾，要問使用者。
+  # CLAUDE_PROJECT_DIR 沒設才退回 cwd，再退回這個行程自己所在的資料夾；這兩個沒有信任的依據，
+  # 所以不載入它們的設定檔（用預設值）。退路的值都要先確定不是空的：enter_repo 收到空字串時
+  # 會改用 ${PWD}，等於跳過了後面的退路。started 要在第一次進入資料夾之前記下來：
+  # 失敗的 enter_repo 可能已經 cd 到別處。
   local started=$PWD proj=${CLAUDE_PROJECT_DIR:-} proj_common cwd_common target found=""
-  if [ -n "$proj" ] && proj_common=$(common_dir_of "$proj"); then
-    target=$proj
-    if [ -n "$cwd" ] && cwd_common=$(common_dir_of "$cwd") && [ "$cwd_common" = "$proj_common" ]; then
-      target=$cwd
+  if [ -n "$proj" ]; then
+    if ! proj_common=$(common_dir_of "$proj"); then
+      [ -n "$gated" ] || exit 0
+      ask "CLAUDE_PROJECT_DIR 指向的專案資料夾不是版本庫，關卡不知道該用哪個版本庫判斷這條指令，需要你本人確認。"
     fi
-    enter_repo "$target" "$proj" && found=1
-  fi
-  if [ -z "$found" ]; then
+    target=$proj
+    if [ -n "$cwd" ] && cwd_common=$(common_dir_of "$cwd"); then
+      if [ "$cwd_common" = "$proj_common" ]; then
+        target=$cwd
+      else
+        [ -n "$gated" ] || exit 0
+        ask "指令在別的版本庫執行（cwd 不屬於專案的版本庫）。那裡的分支與設定不能替本專案判斷，關卡沒辦法知道這條指令會動到什麼，需要你本人確認。"
+      fi
+    fi
+    if ! enter_repo "$target" "$proj"; then
+      [ -n "$gated" ] || exit 0
+      ask "進不去版本庫的根目錄，關卡沒辦法判斷這條指令，需要你本人確認。"
+    fi
+  else
     if [ -n "$cwd" ] && enter_repo "$cwd" -; then found=1
     elif enter_repo "$started" -; then found=1
     fi
-  fi
-  if [ -z "$found" ]; then
-    # 哪裡都找不到版本庫：不知道指令作用在哪個分支。關卡要判斷的指令問使用者，其他照放行。
-    ! is_gated || ask "找不到版本庫（CLAUDE_PROJECT_DIR、指令的 cwd、行程所在的資料夾都不是），關卡沒辦法判斷這條指令作用在哪個分支，需要你本人確認。"
-    exit 0
+    if [ -z "$found" ]; then
+      # 哪裡都找不到版本庫：不知道指令作用在哪個分支。關卡要判斷的指令問使用者，其他照放行。
+      [ -n "$gated" ] || exit 0
+      ask "找不到版本庫（CLAUDE_PROJECT_DIR、指令的 cwd、行程所在的資料夾都不是），關卡沒辦法判斷這條指令作用在哪個分支，需要你本人確認。"
+    fi
   fi
 
   # 判斷指令實際作用在哪個分支。同一行先切換分支再操作時，以切換後的分支為準。
@@ -255,60 +332,94 @@ hook() {
     effective=$MAIN_BRANCH
   fi
 
+  # ---- 先判斷「照目前位置就該擋下」的規則（deny）。換了資料夾、寫法不標準的詢問都排在它們後面：
+  # 換了資料夾的指令仍然可能是在 main 上提交，deny 比 ask 重，不能被 ask 擋在前面。
+
   # 規則 1：不在主分支上直接提交。
-  if has "${G}commit([[:space:]]|$)" && [ "$effective" = "$MAIN_BRANCH" ] \
+  if has "${G}commit${ENDW}" && [ "$effective" = "$MAIN_BRANCH" ] \
      && git rev-parse --verify -q HEAD >/dev/null 2>&1 \
      && [ ! -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
     deny "不要直接在 ${MAIN_BRANCH} 上提交。請先開分支（git switch -c <類型>/<名稱>），再依 mr 技能的流程進行。"
   fi
 
-  # 規則 2a 的前提：章是蓋在「目前分支」上的，所以只認得「gh pr create」（glab 是 glab mr create）這個標準寫法。
-  # 帶了指定別的分支或倉庫的選項（--head、-H、--repo、-R），或寫法認不得（例如 gh -R … pr create、
-  # gh pr -R … create、帶路徑的 gh），提出去的 MR 就不一定是目前分支，章不能當根據，要使用者確認。
-  local pr_create="${S}([^[:space:];&|]*/)?(gh|glab)[[:space:]]+([^;&|]*[[:space:]])?(pr|mr)[[:space:]]+([^;&|]*[[:space:]])?create([[:space:]]|\$)"
-  if hasj "$pr_create" && { hasj "$PR_RETARGET" || ! has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create"; }; then
-    ask "這條提 MR 的指令指定了別的分支或倉庫，或寫法認不得（標準寫法是 gh pr create）。蓋章是蓋在目前分支上的，沒辦法當根據，需要你本人確認。"
-  fi
-
-  # 規則 2a：提 MR 之前，目前分支必須已蓋章。
-  if has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create"; then
+  # 規則 2a：提 MR 之前，目前分支必須已蓋章。只認得「gh pr create」（glab 是 glab mr create）這個標準寫法；
+  # 其他寫法交給後面的詢問，不能當成已經判斷過。
+  if has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create${ENDW}"; then
     stamp_ok "$current" || deny "分支 ${current} 尚未完成自審，或自審之後又有新提交。請先執行 mr 技能的收尾流程，最後用 .claude/hooks/mr-gate.sh mark 蓋章。"
   fi
 
-  # 規則 2b 與 3：合併進主分支。
-  if has "${G}merge([[:space:]]|$)" && [ "$effective" = "$MAIN_BRANCH" ] \
+  # 規則 2b：合併進主分支。這裡只做 deny；通過之後的詢問留到下面。
+  local merge_ask=""
+  if has "${G}merge${ENDW}" && [ "$effective" = "$MAIN_BRANCH" ] \
      && ! has "${G}merge[[:space:]]+--(abort|continue|quit)"; then
-    local plain rest tok found="" missing=""
+    local plain mrest tok mfound="" missing=""
     # 先拿掉引號內的文字（例如合併訊息），再取出 merge 後面的參數。
-    plain=$(printf '%s\n' "$CMD" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")
-    rest=$(printf '%s\n' "$plain" | grep -E -- "${G}merge" | head -n 1 \
-           | sed -e 's/.*[[:space:]]merge[[:space:]]\{1,\}//' -e 's/[;&|].*//')
+    plain=$(printf '%s\n' "$JOINED" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")
+    mrest=$(printf '%s\n' "$plain" | grep -E -- "${G}merge" | head -n 1 \
+            | sed -e 's/.*[[:space:]]merge[[:space:]]\{1,\}//' -e 's/[;&|)<>].*//')
     set -f
-    for tok in $rest; do
+    for tok in $mrest; do
       case "$tok" in -*) continue ;; esac
       if git rev-parse --verify -q "$tok^{commit}" >/dev/null 2>&1; then
-        found="$found $tok"
+        mfound="$mfound $tok"
         stamp_ok "$tok" || missing="$missing $tok"
       fi
     done
     set +f
-    [ -n "$found" ] || deny "看不出要合併哪個分支。請直接寫出分支名，例如：git merge --no-ff feat/xxx"
+    [ -n "$mfound" ] || deny "看不出要合併哪個分支。請直接寫出分支名，例如：git merge --no-ff feat/xxx"
     [ -z "$missing" ] || deny "分支${missing} 尚未完成自審，或自審之後又有新提交，不能合併進 ${MAIN_BRANCH}。請先執行 mr 技能的收尾流程並蓋章。"
-    ask "合併到 ${MAIN_BRANCH} 需要你本人確認。分支${found} 已通過自審。MR 說明在 ${MR_DOC_DIR}/ 底下。"
+    merge_ask="合併到 ${MAIN_BRANCH} 需要你本人確認。分支${mfound} 已通過自審。MR 說明在 ${MR_DOC_DIR}/ 底下。"
   fi
+
+  # ---- 以下都是「問」。deny 的規則已經照目前位置判斷過，沒有命中才輪到這裡。
+
+  # 指令自己換了資料夾或版本庫，就不能假設它作用在 cwd 或專案版本庫目前的分支上。
+  # 關卡不解析目標資料夾（寫法列舉不完），凡是關卡要判斷的指令，只要出現換資料夾的寫法就問。
+  # 看的是 TXT：提交訊息與 MR 標題裡的 cd、-C、-R 只是文字，不是在換資料夾。
+  if [ -n "$gated" ] && [[ $TXT =~ $DIR_SWITCH ]]; then
+    ask "這條指令自己換了資料夾或版本庫（cd、pushd、git -C、--git-dir、--work-tree、GIT_DIR 等），關卡不解析目標，沒辦法知道它作用在哪個分支，需要你本人確認。"
+  fi
+
+  # 規則 2a 的前提：章是蓋在「目前分支」上的。帶了指定別的分支或倉庫的選項（--head、-H、--repo、-R）、
+  # 環境變數（GH_REPO 等），或選項被引號與反斜線弄得認不出來，提出去的 MR 就不一定是目前分支，
+  # 章不能當根據，要使用者確認。
+  local pr_ask="這條提 MR 的指令指定了別的分支或倉庫，或寫法認不得（標準寫法是 gh pr create，前面不加別的東西）。蓋章是蓋在目前分支上的，沒辦法當根據，需要你本人確認。"
+  if hasf "$GATED_HOST_CREATE" \
+     && { [[ $TXT =~ $PR_RETARGET ]] || [[ $TXT =~ $HOST_ENV ]] || [[ $TXT =~ $SUSPECT_FLAG ]]; }; then
+    ask "$pr_ask"
+  fi
+
+  # 認得是要判斷的指令，卻不是標準寫法：不放行，問使用者。做法是先把標準寫法的段落拿掉，
+  # 剩下的文字裡還看得到要判斷的指令，就是認不得的寫法。每一段都要認得：
+  # 前面有一段標準寫法，不能讓後面那段跟著放行。
+  #   - 提 MR：任何位置的 gh pr create（前面有 time、command、env、環境變數，或帶路徑、
+  #     gh -R … pr create、包在 if 或迴圈裡）。
+  #   - 在 main 上的提交、合併與改寫歷史（git --no-pager commit、command git commit、LANG=C git commit、git "commit"……）。
+  #     不在 main 上的這些操作本來就不受限制，認不認得都不影響結果。
+  # 推送有自己的一套（見下面），合併 MR 都要問（見下面）。
+  leave_nonstandard
+  if [[ $LEFTOVER =~ $GATED_HOST_CREATE ]]; then
+    ask "$pr_ask"
+  fi
+  if [ "$effective" = "$MAIN_BRANCH" ] && [[ $LEFTOVER =~ $GATED_GIT_NOPUSH ]]; then
+    ask "這條指令在 ${MAIN_BRANCH} 上提交、合併或改寫歷史，但寫法不是標準寫法（git commit … 前面不加別的東西，全域選項只有 -c、-C），關卡認不得它，需要你本人確認。"
+  fi
+
+  # 規則 2b、3：合併進主分支，通過上面的檢查之後交給使用者本人確認。
+  [ -z "$merge_ask" ] || ask "$merge_ask"
 
   # 規則 3：其他會直接改動主分支歷史的操作（不經過 commit 或 merge 也能讓提交落在主分支）。
   if [ "$effective" = "$MAIN_BRANCH" ] \
-     && has "${G}(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)([[:space:]]|$)" \
+     && has "${G}(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)${ENDW}" \
      && ! has "${G}(cherry-pick|revert|rebase|am)[[:space:]]+--(abort|continue|quit|skip)"; then
     ask "這個操作會直接改動 ${MAIN_BRANCH} 的歷史，需要你本人確認。"
   fi
 
-  # 規則 3：在代管平台上合併。
-  if has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge"; then
+  # 規則 3：在代管平台上合併。任何寫法都問（gh -R … pr merge、command gh pr merge、帶路徑的 gh 也一樣）。
+  if hasf "$GATED_HOST_MERGE"; then
     ask "在代管平台上合併 MR 需要你本人確認。"
   fi
-  # 推送：只放行一種標準寫法，其餘一律要使用者確認。
+  # 推送：只放行一種標準寫法，其餘都要使用者確認。
   # 要判斷一次推送會不會動到遠端的主分支、會不會改寫遠端的歷史，得知道 git 怎麼解讀參數，
   # 而寫法列舉不完。所以反過來做：只認得「git push [-u] <遠端> <已存在的本機功能分支>」，
   # 認不得的就問。
@@ -317,15 +428,13 @@ hook() {
   # 再把它從指令裡拿掉。拿掉之後，剩下的文字裡只要還看得到推送，就要確認。
   # 夾在別處的選項、前面的環境變數、後面多出的參數，都會留在剩下的文字裡被看到。
   #
-  # P：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
+  # GATED_PUSH：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
   # git 前面是什麼都可以（環境變數、then、time、引號），git 與 push 之間可以有全域選項。
   # 全域選項後面可以接一個值（-C 目錄、--git-dir .git、-c "名稱=有 空格 的值"），
   # 不必知道是哪幾個選項要接值：git 的全域選項最多接一個值。
   # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送；
   # git --no-pager log --grep push 這種寫法也會，因為 log 會被當成 --no-pager 的值。
-  local P="(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]*([[:space:]]+(\"[^\"]*\"|'[^']*'|[^-[:space:]][^[:space:]]*))?)*[[:space:]]+push([[:space:]][^;&|)]*)?"
-  # 先照 shell 的規則把跳脫的換行接起來：「git \」與下一行的「push」是同一個指令。
-  local rest=${CMD//"\\$NL"/} m pre lead remote name term upstream bad=""
+  local rest=$JOINED m pre lead remote name term upstream bad=""
   while [[ $rest =~ $ROUTINE_PUSH ]]; do
     m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}; lead=${BASH_REMATCH[2]}
     remote=${BASH_REMATCH[7]}; name=${BASH_REMATCH[8]}; term=${BASH_REMATCH[10]}
@@ -346,7 +455,7 @@ hook() {
     # 同樣的字可能更早出現在另一個指令裡，換錯地方會把那個指令後面的參數藏起來。
     rest="${pre}${lead} :${term}${rest#"$m"}"
   done
-  [ -n "$bad" ] || bad=$(printf '%s\n' "$rest" | grep -oE -- "$P" | head -n 1)
+  [ -n "$bad" ] || bad=$(printf '%s\n' "$rest" | grep -oE -- "$GATED_PUSH" | head -n 1)
   [ -n "$bad" ] || exit 0
   if [ "$effective" = "$MAIN_BRANCH" ] \
      || printf '%s\n' "$bad" | grep -Eq -- "[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\$)"; then

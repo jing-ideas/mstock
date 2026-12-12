@@ -93,12 +93,25 @@ expect_code "先開始的那一個不受影響，照常完成" 0
 
 # --- 上一次沒收乾淨留下的暫存位置，擁有者已經不在：直接接手，並把殘留的東西清掉
 # 埋一個擁有者已經結束的位置，裡面放一個殘留的檔案。接手成功才會以 0 結束；沒接手的話，
-# 工具會拒絕執行（結束碼 2），殘留的檔案也還在。
-if [ -d "$base" ]; then out="$base"; bad "第一個反向檢查結束之後，暫存位置還在"; fi
-mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"; echo 殘留 > "$base/leftover"
-out=$(mutate good.json); code=$?
-expect_code "留下來的暫存位置沒有人在用時，直接接手" 0
-if [ ! -e "$base/leftover" ] && [ ! -e "$base" ]; then ok; else out=$(ls -A "$base"); bad "接手之後，殘留的東西沒有被清掉"; fi
+# 工具會拒絕執行（結束碼 2）。
+# 「殘留的東西有清掉」要在執行途中看：跑完之後工具本來就會把整個暫存位置收掉，
+# 那時候看不出接手有沒有清。所以讓測試指令停 3 秒，趁它還在跑的時候檢查：
+# 暫存位置在、殘留的檔案不在，而且擁有者記的是這個新執行的行程。
+# 取不到暫存位置（base 是空的）時什麼都不能埋：路徑會變成 /owner.pid、/leftover，寫到根目錄去。
+if [ -z "$base" ]; then
+  out=""; bad "取不到暫存位置，沒辦法測接手"
+else
+  if [ -d "$base" ]; then out="$base"; bad "第一個反向檢查結束之後，暫存位置還在"; fi
+  mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"; echo 殘留 > "$base/leftover"
+  SLOW=3 python3 "$here/mutate.py" good.json > takeover.log 2>&1 &
+  second=$!
+  sleep 1
+  if [ -d "$base" ] && [ ! -e "$base/leftover" ] && [ "$(cat "$base/owner.pid" 2>/dev/null)" = "$second" ]; then ok
+  else out=$(ls -A "$base" 2>&1; cat "$base/owner.pid" 2>&1); bad "接手之後（執行途中），殘留的東西還在，或擁有者不是新的執行"; fi
+  wait "$second"; code=$?
+  out=$(cat takeover.log)
+  expect_code "留下來的暫存位置沒有人在用時，直接接手" 0
+fi
 
 # --- 位置不同、或檔案不同的反向檢查同時執行：互不干擾
 # 測試指令會停 2 秒，五個執行的時間因此一定重疊；五個都要照常完成，不能有任何一個被擋下。

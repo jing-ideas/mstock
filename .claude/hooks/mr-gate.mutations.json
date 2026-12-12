@@ -422,7 +422,7 @@
       "name": "合併進主分支不用使用者確認",
       "replace": [
         [
-          "    ask \"合併到 ${MAIN_BRANCH} 需要你本人確認。",
+          "    merge_ask=\"合併到 ${MAIN_BRANCH} 需要你本人確認。",
           "    : \"合併到 ${MAIN_BRANCH} 需要你本人確認。"
         ]
       ]
@@ -440,7 +440,7 @@
       "name": "在代管平台上合併不用確認",
       "replace": [
         [
-          "  if has \"${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge\"; then",
+          "  if hasf \"$GATED_HOST_MERGE\"; then",
           "  if false; then"
         ]
       ]
@@ -485,8 +485,8 @@
       "name": "git 前面帶著環境變數、then、time 時認不出是推送",
       "replace": [
         [
-          "local P=\"(^|[^[:alnum:]_.-])git(",
-          "local P=\"${S}git("
+          "GATED_PUSH=\"(^|[^[:alnum:]_.-])git(",
+          "GATED_PUSH=\"(^|[;&|(])[[:space:]]*git("
         ]
       ]
     },
@@ -737,8 +737,8 @@
       "name": "跳脫的換行沒有先接起來",
       "replace": [
         [
-          "local rest=${CMD//\"\\\\$NL\"/}",
-          "local rest=$CMD"
+          "  JOINED=${CMD//\"\\\\$NL\"/}",
+          "  JOINED=$CMD"
         ]
       ]
     },
@@ -773,8 +773,8 @@
       "name": "一行裡只拿掉一個標準寫法",
       "replace": [
         [
-          "${rest#\"$m\"}\"\n  done",
-          "${rest#\"$m\"}\"; break\n  done"
+          ":${term}${rest#\"$m\"}\"\n  done",
+          ":${term}${rest#\"$m\"}\"; break\n  done"
         ]
       ]
     },
@@ -782,7 +782,7 @@
       "name": "拿掉標準寫法之後不再檢查剩下的文字",
       "replace": [
         [
-          "[ -n \"$bad\" ] || bad=$(printf '%s\\n' \"$rest\" | grep -oE -- \"$P\" | head -n 1)",
+          "[ -n \"$bad\" ] || bad=$(printf '%s\\n' \"$rest\" | grep -oE -- \"$GATED_PUSH\" | head -n 1)",
           ":"
         ]
       ]
@@ -890,8 +890,8 @@
       "name": "cwd 不是版本庫也直接採用，不退回專案版本庫",
       "replace": [
         [
-          "cwd_common=$(common_dir_of \"$cwd\") && [ \"$cwd_common\" = \"$proj_common\" ]; then",
-          "true; then"
+          "    if [ -n \"$cwd\" ] && cwd_common=$(common_dir_of \"$cwd\"); then",
+          "    if [ -n \"$cwd\" ] && { cwd_common=$(common_dir_of \"$cwd\") || cwd_common=$proj_common; }; then"
         ]
       ]
     },
@@ -930,8 +930,8 @@
       "name": "設定檔改從 cwd 所在的版本庫載入",
       "replace": [
         [
-          "enter_repo \"$target\" \"$proj\" && found=1",
-          "enter_repo \"$target\" && found=1"
+          "    if ! enter_repo \"$target\" \"$proj\"; then",
+          "    if ! enter_repo \"$target\"; then"
         ]
       ]
     },
@@ -939,8 +939,8 @@
       "name": "專案版本庫不當依據，直接退回 cwd",
       "replace": [
         [
-          "if [ -n \"$proj\" ] && proj_common=$(common_dir_of \"$proj\"); then",
-          "if false; then"
+          "  if [ -n \"$proj\" ]; then\n    if ! proj_common=",
+          "  if false; then\n    if ! proj_common="
         ]
       ]
     },
@@ -966,8 +966,8 @@
       "name": "CLAUDE_PROJECT_DIR 是空的也當成版本庫（兩處空字串檢查都拿掉）",
       "replace": [
         [
-          "if [ -n \"$proj\" ] && proj_common=$(common_dir_of \"$proj\"); then",
-          "if proj_common=$(common_dir_of \"$proj\"); then"
+          "  if [ -n \"$proj\" ]; then\n    if ! proj_common=",
+          "  if true; then\n    if ! proj_common="
         ],
         [
           "  [ -n \"${1:-}\" ] || return 1\n",
@@ -997,8 +997,8 @@
       "name": "找不到版本庫時，關卡要判斷的指令也照放行",
       "replace": [
         [
-          "    ! is_gated || ask \"找不到版本庫",
-          "    ! is_gated || : \"找不到版本庫"
+          "      ask \"找不到版本庫（CLAUDE_PROJECT_DIR",
+          "      exit 0 # 找不到版本庫（CLAUDE_PROJECT_DIR"
         ]
       ]
     },
@@ -1006,8 +1006,8 @@
       "name": "找不到版本庫時，什麼指令都問",
       "replace": [
         [
-          "    ! is_gated || ask \"找不到版本庫",
-          "    ask \"找不到版本庫"
+          "      [ -n \"$gated\" ] || exit 0\n      ask \"找不到版本庫",
+          "      ask \"找不到版本庫"
         ]
       ]
     },
@@ -1015,8 +1015,8 @@
       "name": "沒有 jq 時照放行",
       "replace": [
         [
-          "*git*|*gh*|*glab*) ask \"找不到 jq",
-          "*git*|*gh*|*glab*) : \"找不到 jq"
+          "    ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\"",
+          "    : \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\""
         ]
       ]
     },
@@ -1024,8 +1024,8 @@
       "name": "沒有 jq 時不認得 gh",
       "replace": [
         [
-          "      *git*|*gh*|*glab*) ask \"找不到 jq",
-          "      *git*|*glab*) ask \"找不到 jq"
+          "    ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\"\n  fi",
+          "    case \"$input\" in *git*|*glab*) ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\" ;; esac\n    exit 0\n  fi"
         ]
       ]
     },
@@ -1033,8 +1033,8 @@
       "name": "沒有 jq 時不認得 glab",
       "replace": [
         [
-          "      *git*|*gh*|*glab*) ask \"找不到 jq",
-          "      *git*|*gh*) ask \"找不到 jq"
+          "    ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\"\n  fi",
+          "    case \"$input\" in *git*|*gh*) ask \"找不到 jq，關卡讀不出指令內容，沒辦法判斷這條指令，需要你本人確認。請安裝 jq。\" ;; esac\n    exit 0\n  fi"
         ]
       ]
     },
@@ -1051,7 +1051,7 @@
       "name": "換了資料夾也不問",
       "replace": [
         [
-          "  if is_gated && hasj \"$DIR_SWITCH\"; then",
+          "  if [ -n \"$gated\" ] && [[ $TXT =~ $DIR_SWITCH ]]; then",
           "  if false; then"
         ]
       ]
@@ -1060,8 +1060,8 @@
       "name": "不限關卡要判斷的指令，只要換資料夾就問",
       "replace": [
         [
-          "  if is_gated && hasj \"$DIR_SWITCH\"; then",
-          "  if hasj \"$DIR_SWITCH\"; then"
+          "  if [ -n \"$gated\" ] && [[ $TXT =~ $DIR_SWITCH ]]; then",
+          "  if [[ $TXT =~ $DIR_SWITCH ]]; then"
         ]
       ]
     },
@@ -1168,8 +1168,8 @@
       "name": "關卡要判斷的 git 指令，git 與子指令之間不允許有選項",
       "replace": [
         [
-          "git[^;&|]*[[:space:]](commit|merge|",
-          "git[[:space:]]+(commit|merge|"
+          "GATED_GIT=\"(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]\\\"'])?(",
+          "GATED_GIT=\"(^|[^[:alnum:]_.-])git[[:space:]]+("
         ]
       ]
     },
@@ -1177,8 +1177,8 @@
       "name": "關卡要判斷的指令少了 git commit",
       "replace": [
         [
-          "(commit|merge|cherry-pick",
-          "(merge|cherry-pick"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='merge|cherry-pick|revert|rebase|pull|am|reset'"
         ]
       ]
     },
@@ -1204,8 +1204,8 @@
       "name": "關卡要判斷的指令少了 git revert",
       "replace": [
         [
-          "cherry-pick|revert|rebase|pull|am|reset|push)([[:space:]]|$)'",
-          "cherry-pick|rebase|pull|am|reset|push)([[:space:]]|$)'"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|rebase|pull|am|reset'"
         ]
       ]
     },
@@ -1213,8 +1213,8 @@
       "name": "關卡要判斷的指令少了 git rebase",
       "replace": [
         [
-          "revert|rebase|pull|am|reset|push)([[:space:]]|$)'",
-          "revert|pull|am|reset|push)([[:space:]]|$)'"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|pull|am|reset'"
         ]
       ]
     },
@@ -1222,8 +1222,8 @@
       "name": "關卡要判斷的指令少了 git pull",
       "replace": [
         [
-          "rebase|pull|am|reset|push)([[:space:]]|$)'",
-          "rebase|am|reset|push)([[:space:]]|$)'"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|am|reset'"
         ]
       ]
     },
@@ -1231,8 +1231,8 @@
       "name": "關卡要判斷的指令少了 git am",
       "replace": [
         [
-          "|am|reset|",
-          "|reset|"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|reset'"
         ]
       ]
     },
@@ -1240,8 +1240,8 @@
       "name": "關卡要判斷的指令少了 git reset",
       "replace": [
         [
-          "|reset|push)",
-          "|push)"
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
+          "GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am'"
         ]
       ]
     },
@@ -1249,8 +1249,8 @@
       "name": "關卡要判斷的指令少了 git push",
       "replace": [
         [
-          "|reset|push)",
-          "|reset)"
+          "(${GIT_SUBS_NOPUSH}|push)${ENDW}\"\nGATED_GIT_NOPUSH",
+          "(${GIT_SUBS_NOPUSH})${ENDW}\"\nGATED_GIT_NOPUSH"
         ]
       ]
     },
@@ -1258,8 +1258,8 @@
       "name": "關卡要判斷的指令少了建立 MR",
       "replace": [
         [
-          "(create|merge)([[:space:]]|$)'",
-          "(merge)([[:space:]]|$)'"
+          "  hasf \"$GATED_GIT\" || hasf \"$GATED_HOST_CREATE\" || hasf \"$GATED_HOST_MERGE\"",
+          "  hasf \"$GATED_GIT\" || hasf \"$GATED_HOST_MERGE\""
         ]
       ]
     },
@@ -1267,8 +1267,8 @@
       "name": "關卡要判斷的指令少了在代管平台上合併 MR",
       "replace": [
         [
-          "(create|merge)([[:space:]]|$)'",
-          "(create)([[:space:]]|$)'"
+          "  hasf \"$GATED_GIT\" || hasf \"$GATED_HOST_CREATE\" || hasf \"$GATED_HOST_MERGE\"",
+          "  hasf \"$GATED_GIT\" || hasf \"$GATED_HOST_CREATE\""
         ]
       ]
     },
@@ -1276,8 +1276,12 @@
       "name": "關卡要判斷的指令少了 glab",
       "replace": [
         [
-          "(gh|glab)[^;&|]*[[:space:]](pr|mr)",
-          "(gh)[^;&|]*[[:space:]](pr|mr)"
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh|glab)",
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh)"
+        ],
+        [
+          "GATED_HOST_MERGE=\"(^|[^[:alnum:]_.-])(gh|glab)",
+          "GATED_HOST_MERGE=\"(^|[^[:alnum:]_.-])(gh)"
         ]
       ]
     },
@@ -1285,8 +1289,8 @@
       "name": "提 MR 的指令不管指定了什麼都不問",
       "replace": [
         [
-          "  if hasj \"$pr_create\" && {",
-          "  if false && {"
+          "  if hasf \"$GATED_HOST_CREATE\" \\\n     && {",
+          "  if false \\\n     && {"
         ]
       ]
     },
@@ -1357,8 +1361,8 @@
       "name": "提 MR 的寫法認不得（不是標準寫法）時不問",
       "replace": [
         [
-          "hasj \"$PR_RETARGET\" || ! has \"${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create\"",
-          "hasj \"$PR_RETARGET\""
+          "  if [[ $LEFTOVER =~ $GATED_HOST_CREATE ]]; then",
+          "  if false; then"
         ]
       ]
     },
@@ -1366,8 +1370,8 @@
       "name": "提 MR 的偵測不認得 gh 與 pr 之間的選項（gh -R … pr create）",
       "replace": [
         [
-          "(gh|glab)[[:space:]]+([^;&|]*[[:space:]])?(pr|mr)",
-          "(gh|glab)[[:space:]]+(pr|mr)"
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh|glab)[[:space:]]([^;&|]*[[:space:]\\\"'])?(pr|mr)",
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh|glab)[[:space:]]+(pr|mr)"
         ]
       ]
     },
@@ -1384,8 +1388,8 @@
       "name": "提 MR 的偵測不認得帶路徑的 gh",
       "replace": [
         [
-          "${S}([^[:space:];&|]*/)?(gh|glab)",
-          "${S}(gh|glab)"
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])",
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_./-])"
         ]
       ]
     },
@@ -1393,8 +1397,215 @@
       "name": "提 MR 的偵測不認得 glab",
       "replace": [
         [
-          "(gh|glab)[[:space:]]+([^;&|]*[[:space:]])?(pr|mr)",
-          "(gh)[[:space:]]+([^;&|]*[[:space:]])?(pr|mr)"
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh|glab)",
+          "GATED_HOST_CREATE=\"(^|[^[:alnum:]_.-])(gh)"
+        ]
+      ]
+    },
+    {
+      "name": "cwd 在別的版本庫時不問，照專案版本庫判斷",
+      "replace": [
+        [
+          "        ask \"指令在別的版本庫執行（cwd 不屬於專案的版本庫）。那裡的分支與設定不能替本專案判斷，關卡沒辦法知道這條指令會動到什麼，需要你本人確認。\"",
+          "        :"
+        ]
+      ]
+    },
+    {
+      "name": "cwd 在別的版本庫時，不是關卡要判斷的指令也問",
+      "replace": [
+        [
+          "        [ -n \"$gated\" ] || exit 0\n        ask \"指令在別的版本庫執行（cwd 不屬於專案的版本庫）。那裡的分支與設定不能替本專案判斷，關卡沒辦法知道這條指令會動到什麼，需要你本人確認。\"",
+          "        ask \"指令在別的版本庫執行（cwd 不屬於專案的版本庫）。那裡的分支與設定不能替本專案判斷，關卡沒辦法知道這條指令會動到什麼，需要你本人確認。\""
+        ]
+      ]
+    },
+    {
+      "name": "專案資料夾不是版本庫時不問",
+      "replace": [
+        [
+          "      ask \"CLAUDE_PROJECT_DIR 指向的專案資料夾不是版本庫，關卡不知道該用哪個版本庫判斷這條指令，需要你本人確認。\"",
+          "      :"
+        ]
+      ]
+    },
+    {
+      "name": "專案資料夾不是版本庫時，不是關卡要判斷的指令也問",
+      "replace": [
+        [
+          "    if ! proj_common=$(common_dir_of \"$proj\"); then\n      [ -n \"$gated\" ] || exit 0\n",
+          "    if ! proj_common=$(common_dir_of \"$proj\"); then\n"
+        ]
+      ]
+    },
+    {
+      "name": "進不去版本庫的根目錄時不問",
+      "replace": [
+        [
+          "      ask \"進不去版本庫的根目錄，關卡沒辦法判斷這條指令，需要你本人確認。\"",
+          "      :"
+        ]
+      ]
+    },
+    {
+      "name": "換了資料夾的詢問排在 deny 之前",
+      "replace": [
+        [
+          "  # 規則 1：不在主分支上直接提交。\n",
+          "  # 規則 1：不在主分支上直接提交。\n  if [ -n \"$gated\" ] && [[ $TXT =~ $DIR_SWITCH ]]; then ask \"換了資料夾或版本庫，先問。\"; fi\n"
+        ]
+      ]
+    },
+    {
+      "name": "提交訊息與 MR 標題裡的字也當成指令的一部分來看",
+      "replace": [
+        [
+          "  strip_text_opts \"$JOINED\"",
+          "  TXT=$JOINED"
+        ]
+      ]
+    },
+    {
+      "name": "訊息用 cat 的 heredoc 寫法時，內文不拿掉",
+      "replace": [
+        [
+          "  for re in \"$TXT_DOC\" \"$TXT_PLAIN\"; do",
+          "  for re in \"$TXT_PLAIN\"; do"
+        ]
+      ]
+    },
+    {
+      "name": "單、雙引號的純文字值不拿掉",
+      "replace": [
+        [
+          "  for re in \"$TXT_DOC\" \"$TXT_PLAIN\"; do",
+          "  for re in \"$TXT_DOC\"; do"
+        ]
+      ]
+    },
+    {
+      "name": "雙引號的值裡有 $ 或反引號也拿掉",
+      "replace": [
+        [
+          "(\"[^\"$`\\\\]*\"|",
+          "(\"[^\"]*\"|"
+        ]
+      ]
+    },
+    {
+      "name": "純文字選項只認得 -m",
+      "replace": [
+        [
+          "TXT_OPTS='-[A-Za-z]*m|--message|--title|-t|--body|-b|--description|-d'",
+          "TXT_OPTS='-[A-Za-z]*m|--message'"
+        ]
+      ]
+    },
+    {
+      "name": "拿掉純文字值時連選項也一起拿掉",
+      "replace": [
+        [
+          "      s=${s/\"$m\"/${BASH_REMATCH[1]}${BASH_REMATCH[2]} Q}",
+          "      s=${s/\"$m\"/ Q}"
+        ]
+      ]
+    },
+    {
+      "name": "子指令的結尾只認空白",
+      "replace": [
+        [
+          "ENDW='([^[:alnum:]_.-]|$)'",
+          "ENDW='([[:space:]]|$)'"
+        ]
+      ]
+    },
+    {
+      "name": "git 與子指令之間隔著引號時認不出來（git \"commit\"）",
+      "replace": [
+        [
+          "GATED_GIT_NOPUSH=\"(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]\\\"'])?",
+          "GATED_GIT_NOPUSH=\"(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]])?"
+        ]
+      ]
+    },
+    {
+      "name": "在 main 上認不得的提交、合併、改寫歷史寫法照放行",
+      "replace": [
+        [
+          "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] && [[ $LEFTOVER =~ $GATED_GIT_NOPUSH ]]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "認不得的提交、合併、改寫歷史寫法不分分支都問",
+      "replace": [
+        [
+          "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] && [[ $LEFTOVER =~ $GATED_GIT_NOPUSH ]]; then",
+          "  if [[ $LEFTOVER =~ $GATED_GIT_NOPUSH ]]; then"
+        ]
+      ]
+    },
+    {
+      "name": "每一段都要認得：標準寫法只拿掉一段",
+      "replace": [
+        [
+          "    rest=\"${pre}:${rest#\"$m\"}\"\n  done",
+          "    rest=\"${pre}:${rest#\"$m\"}\"; break\n  done"
+        ]
+      ]
+    },
+    {
+      "name": "認得標準寫法時看的是原文，不是拿掉純文字值之後的文字",
+      "replace": [
+        [
+          "  local rest=$TXT m pre re=",
+          "  local rest=$JOINED m pre re="
+        ]
+      ]
+    },
+    {
+      "name": "環境變數指定平台或倉庫時不問",
+      "replace": [
+        [
+          "[[ $TXT =~ $PR_RETARGET ]] || [[ $TXT =~ $HOST_ENV ]] || [[ $TXT =~ $SUSPECT_FLAG ]]",
+          "[[ $TXT =~ $PR_RETARGET ]] || [[ $TXT =~ $SUSPECT_FLAG ]]"
+        ]
+      ]
+    },
+    {
+      "name": "選項被引號或反斜線包住時不問",
+      "replace": [
+        [
+          "[[ $TXT =~ $PR_RETARGET ]] || [[ $TXT =~ $HOST_ENV ]] || [[ $TXT =~ $SUSPECT_FLAG ]]",
+          "[[ $TXT =~ $PR_RETARGET ]] || [[ $TXT =~ $HOST_ENV ]]"
+        ]
+      ]
+    },
+    {
+      "name": "合併 MR 只認標準寫法",
+      "replace": [
+        [
+          "  if hasf \"$GATED_HOST_MERGE\"; then",
+          "  if has \"${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+merge\"; then"
+        ]
+      ]
+    },
+    {
+      "name": "標準寫法的段落不認 glab",
+      "replace": [
+        [
+          "(gh[[:blank:]]+pr|glab[[:blank:]]+mr)[[:blank:]]+create",
+          "(gh[[:blank:]]+pr)[[:blank:]]+create"
+        ]
+      ]
+    },
+    {
+      "name": "換資料夾的選項，值用空格接的認不出來",
+      "replace": [
+        [
+          "--(git-dir|work-tree|chdir)([=[:space:]]|$)",
+          "--(git-dir|work-tree|chdir)(=|$)"
         ]
       ]
     }

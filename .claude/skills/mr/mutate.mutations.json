@@ -145,6 +145,15 @@
           "}:{"
         ]
       ]
+    },
+    {
+      "name": "佔用暫存位置時不記下自己的行程編號",
+      "replace": [
+        [
+          "    (mine / \"owner.pid\").write_text(str(os.getpid()))\n",
+          ""
+        ]
+      ]
     }
   ]
 }
