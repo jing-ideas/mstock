@@ -1685,7 +1685,7 @@
       "name": "前面一段是例外時，後面那段的推送跟著放行",
       "replace": [
         [
-          "if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/\"$lm\"/:}; continue; fi",
+          "if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/\"$lm\"/\"${lm/git/:}\"}; continue; fi",
           "if [[ $lm =~ $NOT_PUSH ]]; then break; fi"
         ]
       ]
@@ -1705,6 +1705,33 @@
         [
           "ARGSPAN=\"([^;&|)\\\\\\\\${NL}]|${QSPAN})*\"",
           "ARGSPAN=\"([^;&|)\\\\\\\\]|${QSPAN})*\""
+        ]
+      ]
+    },
+    {
+      "name": "例外命中時把整段比對結果拿掉（換行、$( ) 裡的推送跟著放行）",
+      "replace": [
+        [
+          "lrest=${lrest/\"$lm\"/\"${lm/git/:}\"}",
+          "lrest=${lrest/\"$lm\"/:}"
+        ]
+      ]
+    },
+    {
+      "name": "重導向 <& 當成指令的分隔",
+      "replace": [
+        [
+          "Q_REDIR='[<>]&|&>|>\\|'",
+          "Q_REDIR='[>]&|&>|>\\|'"
+        ]
+      ]
+    },
+    {
+      "name": "反引號的指令替換不算一個單位（裡面的 | 切斷段落）",
+      "replace": [
+        [
+          "Q_SUB='\\$\\([^()]*\\)|`[^`]*`'",
+          "Q_SUB='\\$\\([^()]*\\)'"
         ]
       ]
     }

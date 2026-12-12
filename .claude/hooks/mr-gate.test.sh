@@ -579,6 +579,15 @@ expect ask   "-c 的值是指令替換，推送 main"                          '
 expect ask   "-c 的值是指令替換，裡面又有引號"                       'git -c x="$(echo "a b")" push --force origin main' "$tomain"
 expect ask   "-c 的值是指令替換，裡面的引號包著空格"                 'git -c user.name="$(git log -1 --format="%an %ae")" push origin main' "$tomain"
 expect ask   "前面一段是 git stash push（例外），後面那段的推送照樣要問" 'git stash push && git 2>/dev/null push origin main' "$tomain"
+# 例外的比對結果可以跨過換行、$( )、反引號：例外只拿掉開頭的 git，裡面另一個真的推送照樣要問（驗證審查員實測曾放行）。
+expect ask   "git log 那一行之後換行接推送"                           "git log -1${NL}git 2>/dev/null push --force origin main" "$tomain"
+expect ask   "git log 的參數是含推送的指令替換"                       'git log -1 $(git 2>/dev/null push --force origin main)' "$tomain"
+expect ask   "git log 的參數是含推送的反引號"                         'git log -1 `git 2>/dev/null push --force origin main`' "$odd"
+expect ask   "git stash list 那一行之後換行接推送到 HEAD:main"        "git stash list${NL}git 2>/dev/null push origin HEAD:main )" "$odd"
+expect allow "對照：git log 那一行之後換行接 git stash push"          "git log -1${NL}git stash push"
+# 重導向 <& 與反引號的指令替換：都不是指令的分隔。
+expect ask   "git 與 push 之間有 <&0，強制推送 main"                  'git <&0 push --force origin main' "$tomain"
+expect ask   "-c 的值是含管線的反引號，強制推送 main"                 'git -c x=`echo a | tr a b` push --force origin main' "$tomain"
 expect allow "對照：git stash push 加重導向，不是推送"              'git stash push 2>&1'
 expect allow "對照：git log --grep push 加重導向，不是推送"         'git log --grep push 2>&1'
 expect allow "對照：標準寫法的推送加 2>&1，放行"                    'git push -u origin feat/x 2>&1'

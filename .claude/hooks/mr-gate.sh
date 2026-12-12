@@ -473,11 +473,13 @@ hook() {
   # 用 bash 的 =~ 對整段文字比對，不逐行：引號裡可以有換行（git -c "a=1<換行>2" push），逐行會把它切斷。
   if [ -z "$bad" ] && [[ $rest =~ $GATED_PUSH ]]; then bad=${BASH_REMATCH[0]}; fi
   # 預設詢問：GATED_PUSH 的形狀認不出，但看得到 git … push。每一個都要看：前面一個是例外，不能讓後面的跟著放行。
+  # 比對到的這一段可能跨過換行、$( )、反引號，裡面還有另一個真的推送；所以例外只拿掉開頭那個 git
+  # （換成 :），其餘的文字留著重新比對。每一輪少一個 git，一定會結束。
   if [ -z "$bad" ]; then
     local lrest=$rest lm
     while [[ $lrest =~ $LOOSE_PUSH ]]; do
       lm=${BASH_REMATCH[0]}
-      if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/"$lm"/:}; continue; fi
+      if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/"$lm"/"${lm/git/:}"}; continue; fi
       bad=$lm; break
     done
   fi
