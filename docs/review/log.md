@@ -48,7 +48,11 @@
 - 接上真實資料的 MR：日線圖在開盤價等於收盤價的日子，成交量的顏色可能和 K 線不同（K 線由 Plotly 決定，遇到這種日子會看前一天；成交量一律算成上漲）。做法是 K 線與成交量用同一份「漲或跌」的判斷，例如把上漲與下跌的 K 線分成兩組各自上色。看板雛形的 MR 程式審查提出。
 - 設定檔的 MR：看板目前靠環境變數 `STOCKWATCH_SOURCE=demo` 知道要讀示範資料。有了設定檔與資料庫之後，改成讓這個變數帶看板一定需要的東西（例如資料庫的位置），示範模式就是一個示範用的資料庫。看板雛形的 MR 品質審查提出。
 - 第一次改動既有看板頁面的 MR：建立從 `main` 取得改動前畫面的做法（例如在 `git worktree` 裡用 `demo-dashboard.sh` 拍同一頁）。看板雛形的 MR 沒有既有頁面可以對照，所以延到這裡。
-- 重做關卡的 MR：關卡讀的是指令文字，刻意偽裝的寫法擋不住（用引號拆字如 `g''it`、`c\d`，`eval`，`find -execdir`，包一層 `bash -c` 或 `python`，git 別名如這台電腦設定的 `ci`、`co` 與 `git -c alias.*`，代理的殼層載入的 oh-my-zsh git 縮寫如 `gcmsg`、`gp`，`GIT_CONFIG_COUNT` 類的設定注入，`git update-ref`、`git branch -f main`，`gh api …/merge`）。工作流 v2 已改成「認得是要判斷的指令、卻不是標準寫法就問」與「指令在別的版本庫執行就問」，但讀文字永遠擋不完。做法：讓 git 自己的 pre-commit、pre-push hook 檢查（拿得到解析後的分支與推送目標，不管指令怎麼寫），關卡只負責擋 `--no-verify` 這類跳過 hook 的寫法；並評估讓代理的殼層不載入 git 縮寫（例如偵測 `CLAUDECODE=1`）。三位審查員在工作流 v2 的 MR 一致提出。
+- 重做關卡的 MR：關卡讀的是指令文字，刻意偽裝的寫法擋不住（用引號拆字如 `g''it`、`c\d`，`eval`，`find -execdir`，包一層 `bash -c` 或 `python`，git 別名如這台電腦設定的 `ci`、`co` 與 `git -c alias.*`，代理的殼層載入的 oh-my-zsh git 縮寫如 `gcmsg`、`gp`，`GIT_CONFIG_COUNT` 類的設定注入，`git update-ref`、`git branch -f main`，`gh api …/merge`）。工作流 v2 已改成「認得是要判斷的指令、卻不是標準寫法就問」與「指令在別的版本庫執行就問」，但讀文字永遠擋不完。做法：讓 git 自己的 pre-commit、pre-push hook 檢查（拿得到解析後的分支與推送目標，不管指令怎麼寫），關卡只負責擋 `--no-verify` 這類跳過 hook 的寫法；並評估讓代理的殼層不載入 git 縮寫（例如偵測 `CLAUDECODE=1`）。三位審查員在工作流 v2 的 MR 一致提出。工作流 v2 第 3 輪審查另外找到幾個舊版就有、這次沒修的寫法，一併交給這個 MR：
+  - 判斷「同一行切到哪個分支」只認 `git switch main` 後面緊接空白或 `;&|`：`git switch -q main && git commit`、`(git switch main) && git commit` 不算切到 main；指令裡任何位置的 `switch -c`、`checkout -b` 都讓整條被當成在新分支上，不看先後；`git rebase <分支> main` 會先切到 main 再改寫它。
+  - 同一行先 `git switch <未蓋章分支>` 再 `gh pr create`，章仍照切換前的分支檢查。
+  - 同一行有兩個 `git merge` 時只檢查最後一個的參數：前面未蓋章的分支被帶進詢問，詢問訊息只列出已蓋章的分支。
+  - main 上的 `git reset -q --hard`、`--keep`、`--soft` 不詢問（只認緊接的 `reset --hard`）。
 - 驗收腳本裡「演練關卡」的部分（固定作者與日期的示範版本庫、問關卡一條指令、蓋章的步驟、`must_be` 與 `must_contain`）已經在兩個 MR 的驗收腳本裡各寫一份。下一個要演練關卡的 MR，把它做成用 source 載入的積木並登記到 `VERIFY.md`。接上 GitHub 的 MR 品質審查提出。
 - 有 `jq` 但 `jq` 執行失敗（例如函式庫壞掉）時，關卡讀不到指令，安靜放行。沒有 `jq` 的情況已在工作流 v2 改成一律詢問。建立機制時就有。
 - `main` 在 GitHub 上開分支保護：只能經由 PR 合併、不能直接推送、不能強制推送、不能刪除，對管理者一樣有效。私有庫要先升級 GitHub Pro（`docs/mr/feat-github-remote.md` 第 10 節）。2026-12-11 使用者說已在 GitHub 上設定，但 `gh api repos/jing-ideas/mstock/rules/branches/main` 仍回應「Upgrade to GitHub Pro or make this repository public」，所以規則沒有生效（免費的私有庫可以建規則，但不會執行）。設定後用一個測試分支實際試一次「直接推送被拒絕」。
@@ -56,7 +60,9 @@
 - 審查機制的自我測試已在工作流 v2 的 MR 改成蓋章時由 `scripts/verify-full.sh` 執行；反向檢查清單（`*.mutations.json`）仍然不會自動跑，靠 `VERIFY.md` 的配方與驗證審查員。若改到機制卻忘了跑清單的情況出現，就讓關卡在差異碰到機制路徑時強制執行。
 - 工作流 v2 的 MR 留下的已知限制：
   - 關卡不檢查「有沒有做雙方案、每批的審查檔位對不對」，這些靠 MR 說明與驗證審查員把關。
-  - 在 worktree 裡用 `cd <別處> && git commit`、`git -C <別處> commit`、`GIT_DIR=…` 這類常見的換資料夾寫法做提交、合併、推送、開 PR，關卡要求使用者確認，不論換去哪個資料夾（寧可多問）；指令在別的版本庫（另一份複本）執行時也一樣。刻意偽裝的寫法擋不住，見上面「重做關卡的 MR」。流程規定這些指令直接在自己的資料夾執行，所以正常用不會被問。
+  - 在 worktree 裡用 `cd <別處> && git commit`、`git -C <別處> commit`、`chdir`、`GIT_DIR=…` 這類常見的換資料夾寫法做提交、合併、推送、開 PR，關卡要求使用者確認，不論換去哪個資料夾（寧可多問）；指令在別的版本庫（另一份複本）執行時也一樣。刻意偽裝的寫法擋不住，見上面「重做關卡的 MR」。流程規定這些指令直接在自己的資料夾執行，所以正常用不會被問。
+  - 關卡不分辨提交訊息、PR 標題與內文裡的文字：寫到 cd、-C、-R、--head、gh pr create 時也會多問一次。第 2 輪曾試著把這些文字拿掉再判斷，第 3 輪四位審查員都證明拿掉的方式看錯引號、會把真的指令藏起來，使用者決定不分辨、接受多問。要避開就用 `git commit -F <檔案>`、`gh pr create --body-file <檔案>`。
+  - 反向檢查工具的暫存資料夾按版本庫路徑分開（兩個 worktree 同時跑才不會互搶），worktree 刪掉之後不回收。資料夾在系統暫存區，重開機或系統清理時會刪掉。
   - 在主資料夾啟動的對話：文件規定不讀 `.env` 與 `data/`，但沒有機制擋。可以在 `.claude/settings.json` 加 `permissions.deny`（例如 `Read(**/.env*)`、`Read(**/data/**)`），要先實測在 bypass 模式下是否仍然有效。安全審查提出。
   - 方案在批次 1 的審查才第一次被獨立審到（實作者已經照它做了第一批）。目前靠主對話合併兩份方案時把關。
   - quick 放行「工具產生的純格式調整」，但 quick 審查員唯讀，無法確認那真的是工具的輸出；設計方案 v2 第 12 節的硬性約束只算一般文件，而且審查員讀的是分支上的版本。

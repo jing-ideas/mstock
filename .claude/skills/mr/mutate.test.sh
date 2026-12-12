@@ -105,7 +105,12 @@ else
   mkdir -p "$base"; sh -c 'echo $$' > "$base/owner.pid"; echo 殘留 > "$base/leftover"
   SLOW=3 python3 "$here/mutate.py" good.json > takeover.log 2>&1 &
   second=$!
-  sleep 1
+  # 固定等 1 秒的話，機器忙時 python 還沒開始接手，測試會隨機失敗。改成每 0.1 秒看一次，條件成立就往下，
+  # 最多等 5 秒。接手之後暫存位置會一直在到測試指令（停 3 秒）跑完，所以條件一成立就看得到，不會漏看。
+  for _ in $(seq 1 50); do
+    if [ -d "$base" ] && [ ! -e "$base/leftover" ] && [ "$(cat "$base/owner.pid" 2>/dev/null)" = "$second" ]; then break; fi
+    sleep 0.1
+  done
   if [ -d "$base" ] && [ ! -e "$base/leftover" ] && [ "$(cat "$base/owner.pid" 2>/dev/null)" = "$second" ]; then ok
   else out=$(ls -A "$base" 2>&1; cat "$base/owner.pid" 2>&1); bad "接手之後（執行途中），殘留的東西還在，或擁有者不是新的執行"; fi
   wait "$second"; code=$?

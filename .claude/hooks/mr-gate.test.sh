@@ -186,6 +186,9 @@ expect ask   "在 main 上 cherry-pick 要使用者確認"             'git cher
 expect ask   "在 main 上 revert 要使用者確認"                  'git revert HEAD' "會直接改動 main 的歷史"
 expect ask   "在 main 上 reset --hard 要使用者確認"            'git reset --hard feat/x' "會直接改動 main 的歷史"
 expect ask   "在 main 上 pull 要使用者確認（合併後讓本機跟上）" 'git pull --ff-only origin main' "會直接改動 main 的歷史"
+# 子指令後面緊接括號或分號，也是 pull（規則 3 的結尾不能只認空白）。
+expect ask   "在 main 上，括號裡的 pull 要使用者確認"           '(git pull)' "會直接改動 main 的歷史"
+expect ask   "在 main 上，pull 後面緊接分號要使用者確認"        'git pull;echo done' "會直接改動 main 的歷史"
 expect allow "放棄 cherry-pick 不受限制"                       'git cherry-pick --abort'
 expect allow "同一行先開新分支再提交，放行"                    'git switch -c feat/y && git commit -m "x"'
 expect allow "無關的指令放行"                                  'ls -la'
@@ -222,6 +225,13 @@ mkdir -p "$ext/.claude"
 printf ': > "%s"\nask() { exit 0; }\ndeny() { exit 0; }\n' "$marker" > "$ext/.claude/mr.conf"
 echo a > "$ext/a.txt"; git -C "$ext" add -A; git -C "$ext" commit -q -m init; git -C "$ext" switch -q -c feat/ext
 
+# 另一個停在 main 的版本庫：下面「指令自己 cd、-C 過去」的情境拿它當目標（關卡不解析目標，但情境要貼近真實）。
+away="$tmp/away"
+git init -q -b main "$away"
+git -C "$away" config user.email test@example.com; git -C "$away" config user.name test
+git -C "$away" config commit.gpgsign false
+echo a > "$away/a.txt"; git -C "$away" add -A; git -C "$away" commit -q -m init
+
 expect_at allow "$wt" "$repo" "對話在主資料夾（main）啟動，指令在 worktree 裡提交，放行" 'git commit -m x'
 expect_at allow "$wt/scripts" "$repo" "指令在 worktree 的子資料夾裡執行，一樣看 worktree 的分支" 'git commit -m x'
 expect_at deny  "$wt" "$repo" "對話在主資料夾（main）啟動，worktree 的分支沒蓋章，不能提 MR" 'gh pr create --fill' "分支 feat/wt 尚未完成自審"
@@ -249,6 +259,13 @@ other="指令在別的版本庫執行"
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫（停在 feat/ext），提交要使用者確認" 'git commit -m x' "$other"
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，它的設定檔不能把 ask 變成放行" 'git push --force origin main' "$other"
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，它有的分支（feat/ext）不能替本專案的推送放行（專案停在 main）" 'git push origin feat/ext' "$other"
+# 選項的值裡有引號包住的空格、; & |、換行，或從字中間開始的引號：照樣認得是推送、提交，不能因為認不出來而放行。
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是 \"user.name=A&B\"（引號裡有 &），推送要問" 'git -c "user.name=A&B" push origin main' "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是單引號包住的 a|b，推送要問" "git -c 'url.x.pushInsteadOf=a|b' push origin feat/x" "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值裡有 ; 與大括號，推送要問" "git -c credential.helper='!f() { echo username=x; }; f' push origin feat/x" "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是 \"user.name=A&B\"，提交要問" 'git -c "user.name=A&B" commit -m x' "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，push 開頭的子指令（pushall 這類自訂別名）也要問" 'git pushall origin feat/x' "$other"
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，git 與 push 之間夾著不像選項的字（git log push 這類）也要問" 'git log push origin feat/x' "$other"
 expect_at allow "$ext" "$repo" "cwd 在別的版本庫，不是關卡要判斷的指令照放行" 'git status'
 expect_same "cwd 在別的版本庫時，它的設定檔沒有被執行（沒有留下記號檔）" "$([ -e "$marker" ] && echo 有 || echo 沒有)" 沒有
 # 專案停在已蓋章的功能分支（CLAUDE_PROJECT_DIR 指向 ${wt}，feat/wt 已蓋章），指令卻在另一份 clone、巢狀或不相干的版本庫裡執行。
@@ -296,6 +313,7 @@ noproj="專案資料夾不是版本庫"
 expect_at ask   "$wt" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫，不退回 cwd（worktree）" 'git commit -m x' "$noproj"
 expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，不退回 cwd" 'git commit -m x' "$noproj"
 expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，提 MR 也要問" 'gh pr create --fill' "$noproj"
+expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，-c 的值裡有引號包住的分號，推送也要問" 'git -c "x.y=a;b" push origin main' "$noproj"
 expect_at allow "$wt" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫，不是關卡要判斷的指令照放行" 'git status'
 run_dir=$ext
 expect_at allow "" "" "CLAUDE_PROJECT_DIR 與 cwd 都沒有，退回行程所在的資料夾（別的版本庫，feat/ext）" 'git commit -m x'
@@ -313,7 +331,9 @@ nf="找不到版本庫"
 # 後半是普通的寫法：子指令後面緊接分號、括號、重導向，或整條指令有好幾行、引號裡有換行。
 for c in 'git commit -m x' 'git merge --no-ff feat/wt' 'git push -u origin feat/wt' 'gh pr create --fill' 'git rebase main' \
          '(git pull)' 'git push;echo done' 'gh pr create;echo ok' '(gh pr create)' 'git am<x.patch' 'glab mr create;echo ok' \
-         '(gh pr merge 12)' 'git commit -m x|cat' "git -c \"a=1${NL}2\" commit -m x"; do
+         '(gh pr merge 12)' 'git commit -m x|cat' "git -c \"a=1${NL}2\" commit -m x" 'gh pr new --fill' \
+         'git -c user.name="Carl Chan" push origin HEAD:main' 'git -c "a.b=1;2" commit -m x' "git -c 'url.x.pushInsteadOf=a|b' push origin feat/x" \
+         'gh --repo "a;b" pr create --fill' 'gh pr -R "a&b" merge 12'; do
   expect_at ask "$nogit" "" "找不到版本庫時，關卡要判斷的指令要使用者確認：$c" "$c" "$nf"
 done
 expect_at ask   "$nogit" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫時，要使用者確認" 'git commit -m x' "$noproj"
@@ -352,6 +372,9 @@ for sub in 'commit -m x' 'merge --no-ff feat/wt' 'push -u origin feat/wt'; do
   expect_at ask "$wt" "$repo" "GIT_COMMON_DIR 的 $k" "GIT_COMMON_DIR=\"$repo/.git\" git $sub" "$sw"
 done
 expect_at ask "$wt" "$repo" "popd 之後的 git commit"           "popd >/dev/null && git commit -m x" "$sw"
+# zsh 的內建指令 chdir 與 cd 一樣會換資料夾（代理的 Bash 工具跑的是 zsh）。
+expect_at ask "$wt" "$repo" "chdir 之後的 git push"            "chdir \"$away\" && git push origin feat/wt" "$sw"
+expect_at ask "$wt" "$repo" "chdir 之後的 git commit"          "chdir \"$away\" && git commit -m x" "$sw"
 expect_at ask "$wt" "$repo" "env --chdir 的 git commit"        "env --chdir=\"$repo\" git commit -m x" "$sw"
 expect_at ask "$wt" "$repo" "cd 之後的 glab mr create"         "cd \"$repo\" && glab mr create" "$sw"
 expect_at ask "$wt" "$repo" "cd 之後的 gh pr create"            "cd \"$repo\" && gh pr create --fill" "$sw"
@@ -377,21 +400,32 @@ expect_at ask "$wt" "$repo" "引號裡有換行，後面接 -C 與 commit"   "gi
 expect_at ask "$wt" "$repo" "子 shell 裡的 cd 與 gh pr create，結尾是括號" "(cd \"$repo\" && gh pr create)" "$sw"
 expect_at ask "$wt" "$repo" "子指令後面緊接分號"                 "cd \"$repo\" && gh pr create;echo ok" "$sw"
 expect_at ask "$wt" "$repo" "git am 後面接重導向"                "cd \"$repo\" && git am<x.patch" "$sw"
-# 提交訊息與 MR 標題裡的 cd、-C、-R 只是文字，不是在換資料夾，也不是指定別的倉庫。
-expect_at allow "$wt" "$repo" "提交訊息裡有 cd 與 git -C 的字樣"  'git commit -m "改用 cd 與 git -C 換資料夾的說明"'
-expect_at allow "$wt" "$repo" "提交訊息用單引號"                  "git commit -m 'cd x 之後再 git -C y'"
-expect_at allow "$wt" "$repo" "提交訊息用 --message="              'git commit --message="說明 --git-dir 與 cd"'
-expect_at allow "$wt" "$repo" "-am 加訊息"                       'git commit -am "說明 cd 與 -C"'
-expect_at allow "$wt" "$repo" "訊息用 cat 的 heredoc（定界字有加單引號）" "git commit -m \"\$(cat <<'EOF'${nl}說明 cd、git -C、--git-dir、-R 都只是文字${nl}EOF${nl})\""
-expect_at allow "$wt" "$repo" "MR 標題與內文裡有 -R 與 cd 的字樣" 'gh pr create --fill --title "Fix -R handling" --body "uses cd and git -C"'
-expect_at allow "$wt" "$repo" "MR 內文裡提到 gh pr create 與 git commit 只是文字" 'gh pr create --fill --body "之後用 gh pr create 與 git commit 說明流程"'
+pr="指定了別的分支或倉庫，或寫法認不得"
+# 提交訊息與 MR 標題、內文裡的文字，也當成指令的一部分來看：寫到 cd、-C、--git-dir、-R 時多問一次。
+# 這是刻意的。關卡不嘗試「把訊息從指令裡分出來」：審查證明那很容易看錯引號，會把真的 cd 藏起來（見下面的回歸測試）。
+# 要避免多問，把訊息放進檔案（git commit -F <檔案>、gh pr create --body-file <檔案>）；詢問訊息裡有這個提示。
+expect_at ask "$wt" "$repo" "提交訊息裡有 cd 與 git -C 的字樣，多問一次"  'git commit -m "改用 cd 與 git -C 換資料夾的說明"' "$sw"
+expect_at ask "$wt" "$repo" "提交訊息用單引號，裡面有 cd，多問一次"        "git commit -m 'cd x 之後再 git -C y'" "$sw"
+expect_at ask "$wt" "$repo" "提交訊息用 --message=，裡面有 --git-dir，多問一次" 'git commit --message="說明 --git-dir 與 cd"' "$sw"
+expect_at ask "$wt" "$repo" "-am 加訊息，裡面有 -C，多問一次"             'git commit -am "說明 cd 與 -C"' "$sw"
+expect_at ask "$wt" "$repo" "訊息用 cat 的 heredoc，裡面有 cd，多問一次"    "git commit -m \"\$(cat <<'EOF'${nl}說明 cd、git -C、--git-dir、-R 都只是文字${nl}EOF${nl})\"" "$sw"
+expect_at ask "$wt" "$repo" "MR 標題與內文裡有 -R 的字樣，多問一次"        'gh pr create --fill --title "Fix -R handling" --body "all good"' "$pr"
+expect_at ask "$wt" "$repo" "MR 內文裡有 --head 的字樣，多問一次"          'gh pr create --fill --body "之後用 --head 指定分支"' "$pr"
+expect_at ask "$wt" "$repo" "MR 內文裡提到 gh pr create，多問一次"         'gh pr create --fill --body "之後用 gh pr create 與 git commit 說明流程"' "$pr"
 expect_at ask "$wt" "$repo" "提交訊息之後真的 cd"                 'git commit -m "x" && cd /tmp' "$sw"
 expect_at ask "$wt" "$repo" "訊息有指令替換，裡面的 cd 要看到"    "git commit -m \"\$(cd \"$repo\" && echo x)\"" "$sw"
 expect_at ask "$wt" "$repo" "訊息的定界字沒有加引號，內文會被展開，裡面的 cd 要看到" "git commit -m \"\$(cat <<EOF${nl}\$(cd \"$repo\")${nl}EOF${nl})\"" "$sw"
-expect_at ask "$wt" "$repo" "不是純文字選項的引號值不拿掉（bash -c）" "bash -c \"cd \\\"$repo\\\" && git commit -m x\"" "$sw"
+expect_at ask "$wt" "$repo" "bash -c 的引號裡的 cd 也看得到" "bash -c \"cd \\\"$repo\\\" && git commit -m x\"" "$sw"
+# 詢問訊息裡要有「改用檔案」的提示。
+expect_at ask "$wt" "$repo" "換資料夾的詢問訊息提示可以改用 git commit -F"   'git commit -m "說明 cd"' "git commit -F <檔案>"
+expect_at ask "$wt" "$repo" "提 MR 的詢問訊息提示可以改用 --body-file"      'gh pr create --fill --body "說明 --head"' "gh pr create --body-file <檔案>"
+# 回歸：文字裡有選項的樣子、引號不成對、heredoc 的結尾字不對，都不能把真的 cd、git -C、--head 藏起來。
+# 舊版把「選項後面的引號文字」拿掉，這些寫法都讓拿掉的範圍跨過了真的指令，結果放行。
+expect_at ask "$wt" "$repo" "-d 的值是引號包住的 \"--head\"，要看到"            'gh pr create --fill -d "--head" feat/other' "$pr"
+expect_at ask "$wt" "$repo" "-am 的值是 \"--head=…\"，要看到"                  'gh pr create --fill -am "--head=feat/other"' "$pr"
+expect_at ask "$wt" "$repo" "內文用 heredoc，後面接真的 gh pr create --head"   "gh pr create --fill --body \"\$(cat <<'EOF'${nl}msg${nl}EOF${nl}gh pr create --fill --head feat/other${nl}true${nl})\"" "$pr"
 # 提 MR 時指定了別的分支或倉庫，或寫法認不得：蓋章是蓋在目前分支上的，不能當根據，一律問。
 # 下面的 worktree 已蓋章，舊版會看章放行。
-pr="指定了別的分支或倉庫，或寫法認不得"
 expect_at ask "$wt" "$repo" "gh pr create --head"            'gh pr create --fill --head feat/other' "$pr"
 expect_at ask "$wt" "$repo" "gh pr create --head=…"          'gh pr create --fill --head=feat/other' "$pr"
 expect_at ask "$wt" "$repo" "gh pr create -H"                'gh pr create --fill -H feat/other' "$pr"
@@ -418,7 +452,8 @@ for c in 'time gh pr create --fill' 'command gh pr create --fill' 'env gh pr cre
 done
 for c in 'GH_REPO=owner/other gh pr create --fill' 'export GH_REPO=owner/other && gh pr create --fill' \
          'GH_HOST=example.com gh pr create --fill' 'GITLAB_HOST=example.com glab mr create' \
-         'env GH_REPO=owner/other gh pr create --fill'; do
+         'env GH_REPO=owner/other gh pr create --fill' 'export GH_HOST=example.com && gh pr create --fill' \
+         'GH_CONFIG_DIR=/tmp/other gh pr create --fill' 'GITLAB_TOKEN=x glab mr create' 'export GLAB_CONFIG_DIR=/tmp/other; glab mr create'; do
   expect_at ask "$wt" "$repo" "用環境變數指定平台或倉庫：$c" "$c" "$pr"
 done
 expect_at ask "$wt" "$repo" "選項加了單引號：'--head'"           "gh pr create --fill '--head' feat/other" "$pr"
@@ -427,12 +462,21 @@ expect_at ask "$wt" "$repo" "選項裡有反斜線：--head\\=x"          'gh pr
 expect_at ask "$wt" "$repo" "選項與引號黏在一起：-R\"x\""         'gh pr create --fill -R"owner/other"' "$pr"
 expect_at allow "$wt" "$repo" "標準寫法加上純文字選項，放行"      'gh pr create --fill --title "新增首頁卡片" --body "說明"'
 expect_at allow "$wt" "$repo" "glab 的標準寫法，放行"             'glab mr create --fill'
+# gh pr new 是 gh pr create 的內建別名（glab mr new 也是），照 create 處理。
+expect_at allow "$wt" "$repo" "已蓋章，gh pr new 的標準寫法放行"      'gh pr new --fill'
+expect_at allow "$wt" "$repo" "已蓋章，glab mr new 的標準寫法放行"    'glab mr new'
+expect_at ask   "$wt" "$repo" "gh pr new 加了 --head 要問"            'gh pr new --fill --head feat/other' "$pr"
+expect_at ask   "$wt" "$repo" "command gh pr new 不是標準寫法"        'command gh pr new --fill' "$pr"
+# gh 與 pr 之間、pr 與 create 之間的選項值裡有引號包住的 ; & |，照樣認得是提 MR 與合併 MR。
+expect_at ask   "$wt" "$repo" "gh 與 pr 之間的選項值裡有分號（提 MR）"   'gh --repo "a;b" pr create --fill' "$pr"
+expect_at ask   "$wt" "$repo" "pr 與 create 之間的選項值裡有分號"        'gh pr --repo "a;b" create --fill' "$pr"
 expect_at allow "$wt" "$repo" "兩段都是標準寫法，放行"            'gh pr create --fill && gh pr create --fill'
 expect_at allow "$wt" "$repo" "兩行都是標準寫法，放行"            "gh pr create --fill${nl}gh pr create --draft"
 expect_at ask   "$wt" "$repo" "-Rm 這種黏在一起的選項，R 要看得到"  'gh pr create --fill -Rm "msg" owner/other' "$pr"
 # 合併 MR：任何寫法都要問。
 mg="在代管平台上合併 MR 需要你本人確認"
 for c in 'gh pr merge 12' 'command gh pr merge 12' 'env gh pr merge 12' 'gh -R owner/other pr merge 12' \
+         'gh -R "a&b" pr merge 12' 'gh pr -R "a|b" merge 12' \
          '/opt/homebrew/bin/gh pr merge 12' 'FOO=1 gh pr merge 12' 'glab mr merge 12' 'time glab mr merge 12' '(gh pr merge 12)' 'gh pr merge 12;echo ok'; do
   expect_at ask "$wt" "$repo" "合併 MR 一律要問：$c" "$c" "$mg"
 done
@@ -447,7 +491,22 @@ for c in 'LANG=C git commit -m x' 'git --no-pager commit -m x' 'command git comm
          '(git commit -m x);echo ok' 'git commit -m x;echo ok' 'echo "git commit on main"'; do
   expect allow "在功能分支上，寫法不論標準與否都放行：$c" "$c"
 done
-expect allow "在功能分支上，提交訊息裡有 cd 與 git -C 的字樣，放行" 'git commit -m "改用 cd 與 git -C 說明"'
+expect ask   "在功能分支上，提交訊息裡有 cd 與 git -C 的字樣，也多問一次" 'git commit -m "改用 cd 與 git -C 說明"' "$sw"
+# 回歸（使用者決定拿掉「引號文字不算」那一步）：下面每一條都有真的 cd、git -C 或沒蓋章的提 MR，
+# 前面接著長得像選項的文字（' -m '、" -t "）、不成對的引號（don't）、結尾字不對的 heredoc、包住指令的引號。
+# 舊版把「選項後面的引號文字」拿掉，拿掉的範圍跨過真的指令，結果放行。這裡要全部問到。
+expect ask   "前面有 grep ' -m '，後面真的 cd 再提交" "grep -n ' -m ' a && cd \"$away\" && git commit -m 'x'" "$sw"
+expect ask   "前面有 grep \" -t \"，後面真的 git -C 提交" "grep -n \" -t \" a && git -C \"$away\" commit -m \"x\"" "$sw"
+expect ask   "heredoc 的結尾字不對，後面真的 cd 再提交" "git commit -m \"\$(cat <<'EOF'${NL}msg${NL}EOF${NL}cd \"$away\" && git commit -m y${NL}X${NL})\"" "$sw"
+expect ask   "tmux 的引號裡包著 cd 與提交" "tmux new-session -d \"cd $away && git commit -m x\"" "$sw"
+expect ask   "引號不成對（don't），後面真的 cd 再推送" "echo \"don't use -m 'x\" && cd \"$away\" && git push origin feat/x && echo \"it's done\"" "$sw"
+expect ask   "註解裡的引號沒有結束，下一行真的 cd 再提交" "git status # -m \"${NL}cd \"$away\" && git commit -m x${NL}\"" "$sw"
+# 沒蓋章的分支：前面有 grep " -t "，後面的 command gh pr create 不能放行（不是標準寫法的第一個字，所以不是 deny，要問）。
+expect ask   "沒蓋章，前面有 grep \" -t \"，後面是 command gh pr create" "grep -n \" -t \" a && command gh pr create --title \"x\"" "$pr"
+# 引號包住的 ; & |，或從字中間開始的引號，也要認得是換資料夾後的提交。
+expect ask   "cd 之後的提交，-c 的值是 \"user.name=A&B\"" "cd \"$away\" && git -c \"user.name=A&B\" commit -m x" "$sw"
+expect ask   "-c 的值有引號包住的分號，後面接 -C" "git -c \"a.b=1;2\" -C \"$away\" commit -m x" "$sw"
+expect ask   "-c 的值裡的 & 用反斜線跳脫，後面接 -C" "git -c user.name=A\\&B -C \"$away\" commit -m x" "$sw"
 echo b > b.txt; commit work
 
 # --- 推送：只放行標準寫法「git push [-u] <遠端> <已存在的本機功能分支>」，其餘都要使用者確認。
@@ -498,6 +557,21 @@ expect ask   "git 與 push 之間的全域選項後面隔著空格接值"      '
 expect ask   "全域選項的值包在引號裡，中間有空格"              'git -c "user.name=示範 用" push origin main' "$tomain"
 expect ask   "包在引號裡交給另一個 shell 執行的推送"           "bash -c 'git push origin main'" "$odd"
 expect ask   "提交訊息裡提到 git push 會多問一次，寧可多問"    'git commit -m "說明 git push 的規則"' "$odd"
+# 選項的值裡有空格、引號包住的 ; & |、換行，或從字中間開始的引號（key="a b"）：照樣認得這是推送。
+# 舊版的偵測跨不過這些，標準寫法又不認 -c，結果整條放行，真的推到遠端的 main。
+expect ask   "-c 的值從字中間開始有引號，推送到 HEAD:main"          'git -c user.name="Carl Chan" push origin HEAD:main' "$odd"
+expect ask   "-c 的值是帶空格的標頭，推送到 feat/x:main"           'git -c http.extraHeader="Authorization: Bearer $TOKEN" push origin feat/x:main' "$odd"
+expect ask   "兩個 -c，值是空的與單引號包住的，強制推送 main"      "git -c credential.helper= -c credential.helper='!gh auth git-credential' push --force origin main" "$tomain"
+expect ask   "-c 的值是引號包住、中間換行的"                        "git -c \"a=1${NL}2\" push origin main" "$tomain"
+expect ask   "-c 的值裡有引號包住的 &"                              'git -c "user.name=A & B" push origin main' "$tomain"
+expect ask   "-c 的值裡有雙引號包住的跳脫引號"                      'git -c "user.name=A \"B & C\" D" push origin main' "$tomain"
+expect ask   "-c 的值裡的 & 用反斜線跳脫"                           'git -c user.name=A\&B push origin main' "$tomain"
+# 對照組：標準寫法與不是推送的指令照樣放行。
+expect allow "對照：標準寫法的推送，放行"                          'git push -u origin feat/x'
+expect allow "對照：git status 放行"                               'git status'
+expect allow "對照：git log --oneline 放行"                        'git log --oneline'
+# push 後面的參數遇到右括號就結束：括號外的 main 不是這次推送的參數，理由要寫「不是標準寫法」。
+expect ask   "括號裡的推送，後面另一行才有 main"                    "(git --no-pager push origin feat/x)${NL}echo main" "$odd"
 expect allow "git stash push 不是推送，放行"                   'git stash push -m 暫存'
 expect allow "在紀錄裡搜尋 push 這個字不是推送，放行"          'git log --grep push'
 # 標準寫法必須是一個完整的指令。只檢查其中一段的話，夾在前後的東西會被漏看。
@@ -566,6 +640,8 @@ expect deny  "cd . 之後提 MR，未蓋章照樣擋"                    'cd . &
 expect deny  "標準寫法加了 --head，未蓋章照樣擋"                'gh pr create --fill --head feat/other' "尚未完成自審"
 expect deny  "括號與分號結尾的標準寫法，未蓋章照樣擋"          '(gh pr create --fill);echo ok' "尚未完成自審"
 expect deny  "glab 未蓋章也擋"                                 'glab mr create;echo ok' "尚未完成自審"
+expect deny  "gh pr new 是 gh pr create 的別名，未蓋章也擋"     'gh pr new --fill' "尚未完成自審"
+expect deny  "glab mr new 未蓋章也擋"                          'glab mr new' "尚未完成自審"
 git switch -q main
 expect deny  "未蓋章的分支不能合併進 main"                     'git merge --no-ff feat/x' "尚未完成自審"
 expect deny  "git -C . 合併未蓋章的分支，照目前位置擋下"        'git -C . merge --no-ff feat/x' "尚未完成自審"
@@ -751,6 +827,7 @@ expect_evidence ok "提交被改寫之後重新取得證據"
 # --- 蓋章後
 expect_mark ok "條件齊全時可以蓋章"
 expect allow "已蓋章可以提 MR"                                 'gh pr create --fill'
+expect allow "已蓋章可以用 gh pr new 提 MR"                    'gh pr new --fill'
 expect allow "把 main 合併進功能分支（同步），放行"            'git merge main'
 expect allow "在功能分支上 rebase 到 main，放行"               'git rebase main'
 expect allow "推送之後接著提 MR，放行，不會說成推送 main"      'git push -u origin feat/x && gh pr create --base main --fill'
@@ -762,6 +839,8 @@ expect deny  "看不出合併對象時擋下"                            'git me
 expect ask   "推送 main 要使用者確認"                          'git push origin main' "推送 main 到遠端需要你本人確認"
 expect ask   "人在 main 上、不帶參數的推送，說明是在推送 main"    'git push' "推送 main 到遠端需要你本人確認"
 expect allow "人在 main 上，用標準寫法推送功能分支，放行"      'git push -u origin feat/x'
+expect ask   "人在 main 上，-c 的值有引號包住的 &，提交認不得"    'git -c "user.name=A & B" commit -m x' "$ns"
+expect ask   "人在 main 上，-c 的值有引號包住的分號與空格，提交認不得" 'git -c "a.b=x;y z" commit -m x' "$ns"
 expect ask   "在代管平台上合併要使用者確認"                    'gh pr merge 12 --squash' "在代管平台上合併 MR 需要你本人確認"
 
 # --- 蓋章後又有新提交：章失效
