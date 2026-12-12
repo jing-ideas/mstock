@@ -1,17 +1,37 @@
 ## 用 wtp 建工作區
-在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）。
+在目前提交的複本裡演練。複本的主資料夾在 main 上，有一個假的 .env（假的金鑰）與假的 data/holdings.csv（假的持倉）。
 
 $ wtp add -b feat/one main
   位置：<暫存資料夾>/wtp-demo/mstock-worktrees/feat/one
-  分支：feat/one；有自己的 .venv；沒有 .env
+  分支：feat/one；版本庫以外的檔案只有自己的 .venv/，沒有 .env、沒有 data/
 $ wtp add -b feat/two main
   位置：<暫存資料夾>/wtp-demo/mstock-worktrees/feat/two
-  分支：feat/two；有自己的 .venv；沒有 .env
+  分支：feat/two；版本庫以外的檔案只有自己的 .venv/，沒有 .env、沒有 data/
 
-兩個工作區同時用示範資料開看板，各自一個連接埠：
-  feat/one：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-one-home.png
-  feat/two：看板開起來了，首頁有「觀察名單」與「示範資料」標示，截圖 worktree-two-home.png
-  兩個連接埠不同：是
+開新工作區的那一行指令，照 CLAUDE.md 的原文執行：只把主資料夾換成複本、名稱換成各情境的、最後的 claude 換成印出所在位置。
+bash 與 zsh 各跑一次，不載入任何殼層設定檔。
+  $ cd ~/git-project/mstock && d=$(command wtp cd <類型>/<名稱>) && [ -n "$d" ] && [ ! "$d" -ef . ] && cd "$d" && claude
+  名稱正確（feat/one）：啟動，位置 <暫存資料夾>/wtp-demo/mstock-worktrees/feat/one（bash、zsh 都一樣）
+  名稱打錯（feat/onee）：停下，沒有啟動（bash、zsh 都一樣）
+  名稱留空（wtp 印出的是主資料夾本身）：停下，沒有啟動（bash、zsh 都一樣）
+  主資料夾的大小寫打得不同（.../MSTOCK），名稱留空：停下，沒有啟動（bash、zsh 都一樣）
+  經由符號連結進入主資料夾，名稱留空：停下，沒有啟動（bash、zsh 都一樣）
+  wtp 是殼層函式（裝了 wtp 的殼層設定之後），名稱正確：啟動，位置 <暫存資料夾>/wtp-demo/mstock-worktrees/feat/one（bash、zsh 都一樣）
+  PATH 上的 wtp 什麼都不印、結束碼 0，名稱正確：停下，沒有啟動（bash、zsh 都一樣）
+  cd 會印東西（殼層設定把 cd 包了一層），名稱留空：停下，沒有啟動（bash、zsh 都一樣）
+  cd 會印東西（殼層設定把 cd 包了一層），名稱正確：啟動，位置 <暫存資料夾>/wtp-demo/mstock-worktrees/feat/one（bash、zsh 都一樣）
+
+兩個工作區同時開看板，用的是平常的指令（沒有指定連接埠）：
+$ cd <工作區> && uv run stockwatch dashboard --demo --no-browser
+  feat/one：網址 http://127.0.0.1:<連接埠 A>/（從 8501 開始找到的空連接埠）
+    在這個連接埠聆聽的，是這個工作區自己的看板程式
+    首頁有「觀察名單」與「示範資料」標示，截圖 worktree-one-home.png
+  feat/two：網址 http://127.0.0.1:<連接埠 B>/（A 被第一個看板占著，自動改用後面的；B 大於 A）
+    在這個連接埠聆聽的，是這個工作區自己的看板程式
+    首頁有「觀察名單」與「示範資料」標示，截圖 worktree-two-home.png
+  指定一個已被占用的連接埠時，不會改用別的，直接結束：
+  $ cd <feat/two> && uv run stockwatch dashboard --demo --no-browser --port <連接埠 A>
+    結束碼不是 0，訊息是 Streamlit 的「Port <連接埠 A> is not available」
   兩個看板都已關掉，紀錄裡沒有錯誤。
 
 做完的工作區連分支一起刪掉：
@@ -19,4 +39,4 @@ $ wtp remove --with-branch feat/one
   資料夾與分支都已刪除
 $ wtp remove --with-branch feat/two
   資料夾與分支都已刪除
-剩下的分支：feat/workflow-v2 main
+剩下的分支：main
