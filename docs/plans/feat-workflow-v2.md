@@ -63,6 +63,7 @@
 | 4 | `mr` 技能：新流程、MR 說明樣板、方案樣板 | standard（照規則應為 deep：主分支的 `REVIEW.md` 還沒有檔位表，每一批都當 deep） |
 | 5 | 子代理與規則文件：實作者、quick 審查員、驗證審查員的批次模式、REVIEW／VERIFY／CLAUDE、審查紀錄 | standard（照規則應為 deep，理由同上） |
 | 6 | 審查只用 Claude：檔位表與 `mr` 技能拿掉 Gemini 審查（開 PR 之後照使用者的決定加的） | deep |
+| 7 | 拿掉本機關卡的推送檢查：GitHub 已擋下直接推送與強制推送 main（開 PR 之後照使用者的決定加的） | deep |
 
 先做批次 1，後面的批次就能用它請 Gemini 審查。批次 6 起審查只用 Claude，不再送 Gemini 審查。
 
@@ -273,3 +274,24 @@ AGY_MODEL="gemini-4-neon-xhigh"
 驗證：檔位表只拿掉了 Gemini、其他規則一字未動；`SKILL.md` 有 PR 開出之後又有新批次時的步驟，而且包含重做最終核對；`SKILL.md` 沒有送 Gemini 審查的步驟；沒有指向已刪內容的引用；各文件對「誰審查」說法一致；`scripts/verify.sh` 通過。
 
 檔位：deep。只改說明文件，本來是第二層；但主分支的 `REVIEW.md` 還沒有檔位表，照規則每一批都當 deep。
+
+### 批次 7：拿掉本機關卡的推送檢查（開 PR 之後加的）
+
+背景：使用者 2026-12-13 把庫改成公開。main 的規則（GitHub ruleset）照使用者同意改成：禁止刪除、禁止強制推送、合併前必須經過 PR，沒有任何人能略過（`gh api repos/jing-ideas/mstock/rulesets/28822324`）。直接推送與強制推送 main 由 GitHub 擋下。本機關卡的推送檢查當初是因為 GitHub 沒有保護才做的，使用者要求「把所有相關的分支保護的都刪了，保持工作流簡潔」，選了把它一起拿掉。
+
+修改（交給實作者）：
+
+- `.claude/hooks/mr-gate.sh`：
+  - 拿掉推送的整段：`ROUTINE_PUSH`、`routine_branch`、`GATED_PUSH`、`SEGSPAN`、`LOOSE_PUSH`、`NOT_PUSH`、`LINE_GIT`，以及 hook 結尾「推送：只放行一種標準寫法」之後的全部檢查。只被推送用到的片段（例如 `GOPT`、`GVAL`、`WCH`、`WFIRST`、`ARGSPAN`）一併拿掉；仍被別處用到的保留。
+  - `GATED_GIT` 不再含 push（與 `GATED_GIT_NOPUSH` 合併成一個）；`is_gated` 不再看推送。推送不是關卡要判斷的指令：換了資料夾、在別的版本庫執行的推送也不問。
+  - 檔頭的規則說明改成：不在 main 上提交；沒蓋章不能開 MR，也不能合併進 main；合併交給使用者確認。寫明推送不檢查，遠端主分支由代管平台的規則保護。
+  - 其他規則（提交、合併、改寫歷史、開 MR、合併 MR、換資料夾、別的版本庫、沒有 jq）的行為不變。
+- `.claude/hooks/mr-gate.test.sh`：拿掉只測推送的情境。以推送當例子測其他規則的（換資料夾、別的版本庫等），改用 commit 或 gh pr create 測同一條規則，不能讓那條規則少了測試。加幾條「推送一律放行」的情境（`git push --force origin main`、換資料夾再推送、`-c` 的值是指令替換再推送）。
+- `.claude/hooks/mr-gate.mutations.json`：拿掉弄壞推送檢查的項目。其他項目的比對文字因為程式改寫而失效時，更新比對文字，要弄壞的事不變。不得刪除或放寬與推送無關的項目。
+- `docs/mr/feat-workflow-v2/accept.sh`：情境六的「git push -u origin main（在外部版本庫裡）」改成另一個關卡要判斷的指令（例如 `git merge feat/x`），其餘不動。
+
+主對話同時改文件：`CLAUDE.md`、`.claude/mr.conf` 的「私有庫」改成「公開庫」；`SKILL.md` 拿掉「推送只有這一種寫法會直接放行」與「主分支在平台上要設分支保護」；`docs/review/log.md` 刪掉分支保護、本機推送關卡的已知限制與重做關卡的待辦；MR 說明跟著改。
+
+驗證：`bash .claude/hooks/mr-gate.test.sh` 全過；`python3 .claude/skills/mr/mutate.py .claude/hooks/mr-gate.mutations.json` 全部抓到；`scripts/verify.sh` 通過。主對話另外用拿掉前後的關卡比對一組不是推送的指令（提交、合併、開 MR、合併 MR、換資料夾、別的版本庫），結果要相同。
+
+檔位：deep（第一層：關卡、測試、反向檢查清單、驗收腳本）。
