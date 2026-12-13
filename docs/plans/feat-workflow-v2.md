@@ -62,8 +62,9 @@
 | 3 | wtp 設定、累積的 e2e、蓋章時跑 e2e | deep |
 | 4 | `mr` 技能：新流程、MR 說明樣板、方案樣板 | standard |
 | 5 | 子代理與規則文件：實作者、quick 審查員、驗證審查員的批次模式、REVIEW／VERIFY／CLAUDE、審查紀錄 | standard |
+| 6 | 審查只用 Claude：檔位表與 `mr` 技能拿掉 Gemini 審查（開 PR 之後照使用者的決定加的） | deep |
 
-先做批次 1，後面的批次就能用它請 Gemini 審查。
+先做批次 1，後面的批次就能用它請 Gemini 審查。批次 6 起審查只用 Claude，不再送 Gemini 審查。
 
 ### 批次 1：`consult-agy.sh`
 
@@ -226,6 +227,8 @@ AGY_MODEL="gemini-4-neon-xhigh"
 
 **批次 4 補充：開發這個 MR 時學到的，要寫進 `SKILL.md`**
 
+（批次 6 起審查不再送 Gemini：下面關於 `consult-agy.sh review` 的那一條不再適用，「三個審查者」也少了 Gemini。）
+
 - `consult-agy.sh` 的提示檔與補充說明檔，一律寫進 `consult-agy.sh prompt-dir` 印出的專用資料夾（批次 1 第 3 輪改成這樣，其他位置的檔案會被拒絕；腳本不限制輸出檔的位置，但輸出檔也放那裡，輸出與失敗時的 `.agy-raw.*` 才不會落進版本庫）。`plan` 約 2–5 分鐘，`review` 約 10–20 分鐘，超過前景指令的時限，一律在背景執行，等完成通知，不要輪詢。
 - `consult-agy.sh review <起點>` 審的是 `<起點>..HEAD`，審查前全部變更都要已提交，沒有例外。同一條分支上，下一批提交之前先送審這一批；如果下一批已經提交了，在臨時的 detached worktree（`git worktree add --detach <臨時路徑> <這批最後的提交>`）裡執行，用完移除。二進位檔在差異裡只有一行，不必顧慮截圖撐大差異。
 - 並行（選用）：下一批與正在審查的批次不碰同一個檔案時，可以在不帶分支的臨時 worktree（`git worktree add --detach <臨時路徑> HEAD`）裡同時實作；等功能分支上那一批的審查與修正都提交完，才用 `git -C <臨時路徑> add -A && git -C <臨時路徑> diff --cached --binary | git apply --index` 帶回功能 worktree，確認差異後在功能 worktree 提交，再 `git worktree remove --force <臨時路徑>`。建好臨時 worktree 後先執行 `uv sync --frozen --quiet`；帶回之後重跑 `scripts/verify.sh`、對照方案、比對反向檢查清單的名稱才提交。不需要跨資料夾提交。修正也可以這樣做。預設照順序做。
@@ -254,3 +257,18 @@ AGY_MODEL="gemini-4-neon-xhigh"
 - `batch-implementer.md` 加一條：一律不刪除、不放寬既有的反向檢查項；程式改動讓某一項的比對字串失效時，更新那一項；認為某項該拿掉就保留不動、回報給主對話決定。可以執行的指令改成正面列出（唯讀的 git、測試與檢查、`mktemp -d`），不可以的是改變 git 狀態或歷史的指令、`mr-gate.sh` 的 `evidence` 與 `mark`、`gh`、`wtp`；禁止清單永遠優先，方案「驗證」段的指令不在清單上就不跑、回報由主對話執行。
 - `VERIFY.md` 目前寫著「這些測試與清單不在基線檢查裡，蓋章時不會自動跑」，批次 3 之後不再成立：改成蓋章時由 `scripts/verify-full.sh` 執行，並列出它跑的自我測試清單。也登記 `scripts/e2e.mutations.json`。
 - `docs/review/log.md` 的待辦加上這個 MR 的已知限制（收尾時由主對話補齊清單）。
+
+### 批次 6：審查只用 Claude（開 PR 之後加的）
+
+使用者在 PR #3 開出之後決定：「審核把 gemini 去了吧，以後只需要 Claude 來進行審核」；問到要不要順便放寬其他審查規則時，選了都不放寬。
+
+修改 `REVIEW.md`、`.claude/skills/mr/SKILL.md`、`VERIFY.md`。
+
+- `REVIEW.md`：檔位表 deep、standard 兩列拿掉 `consult-agy.sh review`（Gemini），加一句「審查只用 Claude」。其他審查者、quick、加跑 `security-review` 的條件不動。
+- `SKILL.md`：拿掉送 Gemini 審查的步驟；`consult-agy.sh` 只用在階段 A 的雙方案。被拿掉那一步裡定義的臨時 worktree 路徑，搬到並行一段。
+- `VERIFY.md`：`consult-agy.sh` 只登記 `plan`，註明 `review` 留著不用。
+- `consult-agy.sh` 本身、它的測試與反向檢查清單不動（改它是第一層，留待下次改這支腳本時拿掉 `review`）。
+
+驗證：檔位表只拿掉了 Gemini、其他規則一字未動；`SKILL.md` 沒有送 Gemini 審查的步驟；沒有指向已刪內容的引用；各文件對「誰審查」說法一致；`scripts/verify.sh` 通過。
+
+檔位：deep。只改說明文件，本來是第二層；但主分支的 `REVIEW.md` 還沒有檔位表，照規則每一批都當 deep。
