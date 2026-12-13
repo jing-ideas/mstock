@@ -585,6 +585,14 @@ expect ask   "git log 的參數是含推送的指令替換"                     
 expect ask   "git log 的參數是含推送的反引號"                         'git log -1 `git 2>/dev/null push --force origin main`' "$odd"
 expect ask   "git stash list 那一行之後換行接推送到 HEAD:main"        "git stash list${NL}git 2>/dev/null push origin HEAD:main )" "$odd"
 expect allow "對照：git log 那一行之後換行接 git stash push"          "git log -1${NL}git stash push"
+# 很長的指令也要在 hook 的時限（15 秒）內判斷完：一行一個例外形狀的 git log … push，最後接一個真的推送。
+# 曾經比對會跨行一路延伸到最後一個 push，又每命中一次例外就從頭重掃，170 行要 48 秒（驗證審查員實測）；
+# 只修掉從頭重掃、比對仍跨行時，400 行要 37 秒、300 行約 15 秒。
+long=""; for i in $(seq 1 300); do long+="git log --grep push -${i}${NL}"; done
+started=$SECONDS
+expect ask   "300 行例外形狀的 git log 之後接強制推送 main"           "${long}git 2>/dev/null push --force origin main" "$tomain"
+if [ $((SECONDS - started)) -le 5 ]; then pass=$((pass + 1))
+else mismatch "300 行的指令要在 5 秒內判斷完" "花了 $((SECONDS - started)) 秒"; fi
 # 重導向 <& 與反引號的指令替換：都不是指令的分隔。
 expect ask   "git 與 push 之間有 <&0，強制推送 main"                  'git <&0 push --force origin main' "$tomain"
 expect ask   "-c 的值是含管線的反引號，強制推送 main"                 'git -c x=`echo a | tr a b` push --force origin main' "$tomain"

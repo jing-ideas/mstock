@@ -1685,7 +1685,7 @@
       "name": "前面一段是例外時，後面那段的推送跟著放行",
       "replace": [
         [
-          "if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/\"$lm\"/\"${lm/git/:}\"}; continue; fi",
+          "if [[ $lm =~ $NOT_PUSH ]]; then lrest=\"${lm/git/:}${lrest#*\"$lm\"}\"; continue; fi",
           "if [[ $lm =~ $NOT_PUSH ]]; then break; fi"
         ]
       ]
@@ -1709,11 +1709,11 @@
       ]
     },
     {
-      "name": "例外命中時把整段比對結果拿掉（換行、$( ) 裡的推送跟著放行）",
+      "name": "例外命中時把整段比對結果拿掉（$( )、反引號裡的推送跟著放行）",
       "replace": [
         [
-          "lrest=${lrest/\"$lm\"/\"${lm/git/:}\"}",
-          "lrest=${lrest/\"$lm\"/:}"
+          "lrest=\"${lm/git/:}${lrest#*\"$lm\"}\"",
+          "lrest=\"${lrest#*\"$lm\"}\""
         ]
       ]
     },
@@ -1732,6 +1732,15 @@
         [
           "Q_SUB='\\$\\([^()]*\\)|`[^`]*`'",
           "Q_SUB='\\$\\([^()]*\\)'"
+        ]
+      ]
+    },
+    {
+      "name": "備用的推送偵測跨過引號外的換行（長指令慢到超過 hook 的時限）",
+      "replace": [
+        [
+          "LOOSE_PUSH=\"(^|[^[:alnum:]_.-])git[[:space:]](${SEGSPAN}[[:space:]\\\"'])?push",
+          "LOOSE_PUSH=\"(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\\\"'])?push"
         ]
       ]
     }

@@ -229,7 +229,10 @@ GATED_PUSH="(^|[^[:alnum:]_.-])git([[:space:]]+${GOPT}([[:space:]]+${GVAL})?)*[[
 # GATED_PUSH 認不出、但同一段裡看得到 git … push 的：一律當成推送（預設詢問）。例如 git 與 push 之間
 # 有重導向（git 2>/dev/null push）、值裡的指令替換又夾著引號（-c x="$(echo "a b")"）。
 # 例外只有明確知道不是推送的：git stash push，以及 git log、grep、show、diff 後面的 push（只是參數）。
-LOOSE_PUSH="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?push${ENDW}${ARGSPAN}"
+# 引號外的換行和 ; 一樣是指令的分隔，所以這裡用 SEGSPAN（不跨引號外的換行），不用 OPTSPAN：
+# 跨行的話，每一個比對都會一路延伸到最後一個 push，指令一長就慢到超過 hook 的時限。
+SEGSPAN="([^;&|\"'\\\\${NL}]|${QSPAN})*"
+LOOSE_PUSH="(^|[^[:alnum:]_.-])git[[:space:]](${SEGSPAN}[[:space:]\"'])?push${ENDW}${ARGSPAN}"
 NOT_PUSH="^[^[:alnum:]_.-]?git[[:blank:]]+(stash|log|grep|show|diff)[[:blank:]]"
 hasf() { [[ $JOINED =~ $1 ]]; }
 is_gated() {
@@ -473,13 +476,14 @@ hook() {
   # 用 bash 的 =~ 對整段文字比對，不逐行：引號裡可以有換行（git -c "a=1<換行>2" push），逐行會把它切斷。
   if [ -z "$bad" ] && [[ $rest =~ $GATED_PUSH ]]; then bad=${BASH_REMATCH[0]}; fi
   # 預設詢問：GATED_PUSH 的形狀認不出，但看得到 git … push。每一個都要看：前面一個是例外，不能讓後面的跟著放行。
-  # 比對到的這一段可能跨過換行、$( )、反引號，裡面還有另一個真的推送；所以例外只拿掉開頭那個 git
-  # （換成 :），其餘的文字留著重新比對。每一輪少一個 git，一定會結束。
+  # 比對到的這一段可能跨過 $( )、反引號，裡面還有另一個真的推送；所以例外只拿掉開頭那個 git
+  # （換成 :），其餘的文字留著重新比對。比對到的位置之前不會有新的起點，從那裡接著看就好。
+  # 每一輪少一個 git，一定會結束。
   if [ -z "$bad" ]; then
     local lrest=$rest lm
     while [[ $lrest =~ $LOOSE_PUSH ]]; do
       lm=${BASH_REMATCH[0]}
-      if [[ $lm =~ $NOT_PUSH ]]; then lrest=${lrest/"$lm"/"${lm/git/:}"}; continue; fi
+      if [[ $lm =~ $NOT_PUSH ]]; then lrest="${lm/git/:}${lrest#*"$lm"}"; continue; fi
       bad=$lm; break
     done
   fi
