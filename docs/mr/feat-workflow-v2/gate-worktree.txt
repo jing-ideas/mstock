@@ -43,7 +43,7 @@ feat/wt 還沒自審，正確的做法是擋下。
   $ git commit -m 修改（在外部版本庫裡）
     修正後：要你確認；記號檔沒有出現
 
-  $ git push -u origin main（在外部版本庫裡）
+  $ git merge feat/x（在外部版本庫裡）
     修正後：要你確認；記號檔沒有出現
 
   $ gh pr create --fill（在外部版本庫裡）
