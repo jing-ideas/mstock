@@ -194,6 +194,9 @@ expect ask   "在 main 上 pull 要使用者確認（合併後讓本機跟上）
 # 子指令後面緊接括號或分號，也是 pull（規則 3 的結尾不能只認空白）。
 expect ask   "在 main 上，括號裡的 pull 要使用者確認"           '(git pull)' "會直接改動 main 的歷史"
 expect ask   "在 main 上，pull 後面緊接分號要使用者確認"        'git pull;echo done' "會直接改動 main 的歷史"
+# 推送不檢查，但推送不能遮住同一條指令裡別的規則的詢問（每一條詢問各測一次）。
+expect ask   "推送後面接 pull，推送遮不住改寫 main 歷史的詢問"   'git push origin feat/y && git pull' "會直接改動 main 的歷史"
+expect ask   "推送後面接不標準寫法的提交，推送遮不住詢問"        'git push origin feat/y && LANG=C git commit -m x' "寫法不是標準寫法"
 expect allow "放棄 cherry-pick 不受限制"                       'git cherry-pick --abort'
 expect allow "同一行先開新分支再提交，放行"                    'git switch -c feat/y && git commit -m "x"'
 expect allow "無關的指令放行"                                  'ls -la'
@@ -310,6 +313,7 @@ expect_at allow "$ext" "" "CLAUDE_PROJECT_DIR 是空的，退回 cwd（別的版
 # CLAUDE_PROJECT_DIR 有設卻查不到版本庫（不是版本庫、或根本不存在）：不退回 cwd，關卡要判斷的指令問使用者。
 noproj="專案資料夾不是版本庫"
 expect_at ask   "$wt" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫，不退回 cwd（worktree）" 'git commit -m x' "$noproj"
+expect_at ask   "$wt" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫，推送後面接提交，推送遮不住詢問" 'git push origin feat/wt && git commit -m x' "$noproj"
 expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，不退回 cwd" 'git commit -m x' "$noproj"
 expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，提 MR 也要問" 'gh pr create --fill' "$noproj"
 expect_at ask   "$wt" "$tmp/no-such-dir" "CLAUDE_PROJECT_DIR 指向不存在的資料夾，-c 的值裡有引號包住的分號，提交也要問" 'git -c "x.y=a;b" commit -m x' "$noproj"
@@ -340,6 +344,7 @@ expect_at ask   "$nogit" "$nogit" "CLAUDE_PROJECT_DIR 不是版本庫時，要�
 expect_at allow "$nogit" "" "找不到版本庫時，不是關卡要判斷的指令照放行" 'git status'
 expect_at allow "$nogit" "" "找不到版本庫時，不是關卡要判斷的指令照放行（log）" 'git log --oneline -3'
 expect_at allow "$nogit" "" "找不到版本庫時，推送不是關卡要判斷的指令，放行" 'git push -u origin feat/wt'
+expect_at ask   "$nogit" "" "找不到版本庫時，推送後面接提交，推送遮不住詢問" 'git push -u origin feat/wt && git commit -m x' "$nf"
 # 沒有 jq 就讀不出指令與 cwd，不能把整段 JSON 當成指令比對，所以所有指令都問。
 # 不用「輸入有沒有提到 git」來分辨：真實的輸入裡，cwd、transcript_path 的路徑常常就含有 git（git-project）。
 # PATH 換成只有 cat 的替身資料夾（macOS 的 /usr/bin 本身就有 jq，不能只拿掉某個資料夾）。
@@ -434,6 +439,8 @@ expect_at ask "$wt" "$repo" "gh pr create -H"                'gh pr create --fil
 expect_at ask "$wt" "$repo" "gh pr create -H 與別的短選項合在一起" 'gh pr create -fH feat/other' "$pr"
 expect_at ask "$wt" "$repo" "gh pr create --repo"            'gh pr create --fill --repo owner/other' "$pr"
 expect_at ask "$wt" "$repo" "gh pr create -R"                'gh pr create --fill -R owner/other' "$pr"
+expect_at ask "$wt" "$repo" "推送後面接 gh pr create --head，推送遮不住詢問" 'git push origin feat/wt && gh pr create --fill --head feat/other' "$pr"
+expect_at ask "$wt" "$repo" "推送後面接不標準寫法的 gh pr create，推送遮不住詢問" 'git push origin feat/wt && command gh pr create --fill' "$pr"
 expect_at ask "$wt" "$repo" "gh pr create -R 黏著值"          'gh pr create --fill -Rowner/other' "$pr"
 expect_at ask "$wt" "$repo" "gh -R … pr create"              'gh -R owner/other pr create --fill' "$pr"
 expect_at ask "$wt" "$repo" "gh --repo … pr create"          'gh --repo owner/other pr create --fill' "$pr"
@@ -483,6 +490,7 @@ for c in 'gh pr merge 12' 'command gh pr merge 12' 'env gh pr merge 12' 'gh -R o
          'glab mr accept 12'; do
   expect_at ask "$wt" "$repo" "合併 MR 一律要問：$c" "$c" "$mg"
 done
+expect_at ask "$wt" "$repo" "推送後面接合併 MR，推送遮不住詢問" 'git push origin feat/wt && gh pr merge 12' "$mg"
 run_dir=$nogit
 
 # --- 功能分支
@@ -742,6 +750,7 @@ expect ask   "同一行先切回 main 再合併已蓋章分支，要使用者確
 git switch -q main
 expect ask   "已蓋章的分支合併進 main，要使用者確認"           'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 expect ask   "合併訊息裡的文字不影響判斷"                      'git merge --no-ff -m "merge main things" feat/x' "合併到 main 需要你本人確認"
+expect ask   "推送後面接合併已蓋章的分支，推送遮不住合併的詢問" 'git push origin feat/x && git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 expect deny  "看不出合併對象時擋下"                            'git merge --no-ff "$BRANCH"' "看不出要合併哪個分支"
 expect allow "人在 main 上，推送 main，放行（遠端由代管平台的規則保護）" 'git push origin main'
 expect allow "人在 main 上，不帶參數的推送，放行"              'git push'

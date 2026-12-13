@@ -14,7 +14,7 @@
   - 已在 worktree 裡時不要 `git switch main`，main 在主資料夾檢出，git 不允許。
 - **模型分工**：主對話（Opus）寫方案、拆成小批次、檢查結果、處理審查發現、寫 MR 說明；每一批交給 `batch-implementer`（Sonnet）實作。方案同時請 Gemini（`consult-agy.sh`）獨立出一份，對比後合併，寫進 `docs/plans/<slug>.md`（`<slug>` 的定義見 `mr` 技能）。
 - **逐批**：一批一個提交，依檔位（deep、standard、quick）請不同的審查者審，每批最多三輪。檔位與審查者見 `REVIEW.md`。
-- **收尾**：合併 origin/main（不 rebase）、補齊檢查、重新取得證據、驗證審查員做最終核對、蓋章（蓋章時跑完整檢查，含 e2e），然後推送、開 PR。
+- **收尾**：合併遠端的 main（不 rebase）、補齊檢查、重新取得證據、驗證審查員做最終核對、蓋章（蓋章時跑完整檢查，含 e2e），然後推送、開 PR。
 - **合併之後**：使用者在主資料夾的終端機（不是在 worktree 的對話裡 `cd` 過去）執行 `[ "$(git branch --show-current)" = main ] && git pull --ff-only origin refs/heads/main && wtp remove --with-branch <分支>`。
 - 不在 main 上直接提交。合併進 main 必須由使用者明確同意，代理的審查通過不算。
 - 程式碼放在 GitHub 的公開庫（遠端名稱 `origin`），推上去的任何東西（含 MR 說明、方案、截圖）誰都看得到。MR 就是 GitHub 上的 PR，由 `mr` 技能在蓋章之後建立。每個功能推到自己的分支再提 PR；合併在 GitHub 的 PR 上做，代理不推送 main。

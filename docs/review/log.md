@@ -53,10 +53,10 @@
   - 判斷「同一行切到哪個分支」只認 `git switch main` 後面緊接空白或 `;&|`：`git switch -q main && git commit`、`(git switch main) && git commit` 不算切到 main；指令裡任何位置的 `switch -c`、`checkout -b` 都讓整條被當成在新分支上，不看先後；`git rebase <分支> main` 會先切到 main 再改寫它。
   - 同一行先 `git switch <未蓋章分支>` 再 `gh pr create`，章仍照切換前的分支檢查。
   - 一條指令裡有兩個 `git merge`（同一行或分在幾行）時只檢查其中一個的參數：未蓋章的分支被帶進詢問，詢問訊息只列出已蓋章的分支。
-  - main 上的 `git reset -q --hard`、`--keep`、`--merge` 不詢問（只認緊接的 `reset --hard`）。
-  - 引號拆開的 git（`"git" commit`）在 main 上放行；`$( )`、反引號、`${ }` 裡又有一層引號時，引號會配錯。
+  - main 上的 `git reset -q --hard`、`--keep`、`--merge`、`--soft`，以及不帶選項的 `git reset HEAD~1` 不詢問（只認緊接的 `reset --hard`）。
+  - 引號拆開的 git（`"git" commit`）在 main 上放行；`$( )`、反引號、`${ }` 裡又有一層引號時，引號會配錯，在 main 上用這種寫法提交會放行（例如 `git -c x="$(echo "a;b")" commit`）。
   - PR 開出之後，推送功能分支與 `gh pr edit` 不需要章；批次 7 拿掉推送檢查之後，強制推送或推錯功能分支也不會問。合併仍要使用者在 GitHub 上按。
-  - 本機的 tag：在任何一個工作區建一個名叫 main 的 tag（工作區共用 refs），主資料夾的 `wtp add -b … main` 就會從那個 tag 開工（git 找名字時 tag 排在分支前面）。關卡不檢查 `git tag`，舊版也一樣。批次 7 的審查發現遠端 tag 的同一類問題，已把流程裡的拉取改成 `refs/heads/main`。
+  - 本機的 tag：在任何一個工作區建一個名叫 main 的 tag（工作區共用 refs），主資料夾的 `wtp add -b … main` 會因為名字有歧義而失敗、不會開工（git 2.56.1 實測；較舊的 git 可能改用 tag）。關卡不檢查 `git tag`，舊版也一樣。批次 7 的審查發現遠端 tag 的同一類問題，已把流程裡指主分支的地方都改成完整的名字。
 - 有 `jq` 但 `jq` 執行失敗（例如函式庫壞掉）時，關卡讀不到指令，安靜放行。沒有 `jq` 的情況已在工作流 v2 改成一律詢問。建立機制時就有。
 - 審查機制的自我測試已在工作流 v2 的 MR 改成蓋章時由 `scripts/verify-full.sh` 執行；反向檢查清單（`*.mutations.json`）仍然不會自動跑，靠 `VERIFY.md` 的配方與驗證審查員。若改到機制卻忘了跑清單的情況出現，就讓關卡在差異碰到機制路徑時強制執行。
 - 工作流 v2 的 MR 留下的已知限制：

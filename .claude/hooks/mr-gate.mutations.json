@@ -1311,6 +1311,78 @@
           "        [ -n \"$gated\" ] && [[ $JOINED != *\"git push\"* ]] || exit 0\n        ask \"指令在別的版本庫執行"
         ]
       ]
+    },
+    {
+      "name": "推送遮住「專案資料夾不是版本庫」的詢問",
+      "replace": [
+        [
+          "      [ -n \"$gated\" ] || exit 0\n      ask \"CLAUDE_PROJECT_DIR 指向",
+          "      [ -n \"$gated\" ] && [[ $JOINED != *\"git push\"* ]] || exit 0\n      ask \"CLAUDE_PROJECT_DIR 指向"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「找不到版本庫」的詢問",
+      "replace": [
+        [
+          "      [ -n \"$gated\" ] || exit 0\n      ask \"找不到版本庫",
+          "      [ -n \"$gated\" ] && [[ $JOINED != *\"git push\"* ]] || exit 0\n      ask \"找不到版本庫"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住提 MR 指定別的分支或倉庫的詢問",
+      "replace": [
+        [
+          "  if hasf \"$GATED_HOST_CREATE\" \\\n",
+          "  if hasf \"$GATED_HOST_CREATE\" && [[ $JOINED != *\"git push\"* ]] \\\n"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住不標準寫法的提 MR 的詢問",
+      "replace": [
+        [
+          "  if [[ $LEFTOVER =~ $GATED_HOST_CREATE ]]; then",
+          "  if [[ $LEFTOVER =~ $GATED_HOST_CREATE ]] && [[ $JOINED != *\"git push\"* ]]; then"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住 main 上不標準寫法的提交的詢問",
+      "replace": [
+        [
+          "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] && [[ $LEFTOVER =~ $GATED_GIT ]]; then",
+          "  if [ \"$effective\" = \"$MAIN_BRANCH\" ] && [[ $LEFTOVER =~ $GATED_GIT ]] && [[ $JOINED != *\"git push\"* ]]; then"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住合併進 main 的詢問",
+      "replace": [
+        [
+          "  [ -z \"$merge_ask\" ] || ask \"$merge_ask\"",
+          "  [ -z \"$merge_ask\" ] || [[ $JOINED == *\"git push\"* ]] || ask \"$merge_ask\""
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住改寫 main 歷史的詢問",
+      "replace": [
+        [
+          "     && has \"${G}(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)${ENDW}\" \\\n",
+          "     && has \"${G}(cherry-pick|revert|rebase|pull|am|reset[[:space:]]+--hard)${ENDW}\" && [[ $JOINED != *\"git push\"* ]] \\\n"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住在代管平台上合併的詢問",
+      "replace": [
+        [
+          "  if hasf \"$GATED_HOST_MERGE\"; then",
+          "  if hasf \"$GATED_HOST_MERGE\" && [[ $JOINED != *\"git push\"* ]]; then"
+        ]
+      ]
     }
   ]
 }

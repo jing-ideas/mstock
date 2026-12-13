@@ -26,7 +26,7 @@ argument-hint: "[start <任務說明> | finish]"
 ## 約定
 
 - `<slug>`：分支名把斜線換成連字號，例如 `feat/foo` 的 `<slug>` 是 `feat-foo`。方案放在 `docs/plans/<slug>.md`，MR 說明放在 `docs/mr/<slug>.md`，成果證據放在 `docs/mr/<slug>/`。
-- `origin/main`：主分支在遠端的版本（主分支不叫 `main` 時，換成 `.claude/mr.conf` 的 `MAIN_BRANCH`）。所有「對主分支比較」都用它，不用本機的 `main`；還沒有遠端時才改用本機的 `main`。
+- `refs/remotes/origin/main`：主分支在遠端的版本（主分支不叫 `main` 時，換成 `.claude/mr.conf` 的 `MAIN_BRANCH`）。所有「對主分支比較」都用它，不用本機的 `main`；還沒有遠端時才改用本機的 `refs/heads/main`。指令裡一律寫完整的名字，不寫 `origin/main` 或 `main`：git 找名字時 tag 排在前面，名叫 `origin/main` 或 `main` 的 tag 會頂替它，代管平台保護主分支的規則管不到 tag。
 - 殼層變數不會帶到下一次 Bash 呼叫。需要路徑時，執行一次、把印出的絕對路徑直接寫進之後的每個指令；不要寫成「這次存進變數、下次再用」。
 
 ## 分工與審查檔位
@@ -101,7 +101,7 @@ argument-hint: "[start <任務說明> | finish]"
    - `quick-reviewer`：主分支的 `REVIEW.md` 還沒有檔位表時不能用 quick，這一批改判 deep（驗證審查員在這種情況也一律當 deep）。它沒有 Bash，要先在一次呼叫裡把兩個檔案存好，再把印出的資料夾路徑與兩個檔名交給它：
 
      ```bash
-     d=$(mktemp -d) && git diff <起點>..HEAD > "$d/review.diff" && git show origin/main:REVIEW.md > "$d/REVIEW.main.md" && echo "$d"
+     d=$(mktemp -d) && git diff <起點>..HEAD > "$d/review.diff" && git show refs/remotes/origin/main:REVIEW.md > "$d/REVIEW.main.md" && echo "$d"
      ```
 
    並行（選用，預設照順序做）：下一批與正在審查的批次不碰同一個檔案時，可以同時實作。
@@ -136,16 +136,16 @@ argument-hint: "[start <任務說明> | finish]"
 
 1. **同步 main。** 依序做，每個指令單獨執行（不要用 `&&` 串起來）：
    1. `git rev-parse HEAD`：記下輸出，下面叫 `<合併前>`。要在 fetch 之前記。事後才想起來也能補救：合併提交的第一個父提交 `<合併提交>^1` 就是合併前的提交。
-   2. `git fetch origin`
-   3. `git merge refs/remotes/origin/main`（不 rebase，推送時才不需要強制推送；寫完整的名字，遠端若有名叫 `origin/main` 的 tag，只寫 `origin/main` 會合併到那個 tag）。有衝突先解，解完跑 `scripts/verify.sh`。
+   2. `git fetch --no-tags origin`（不把遠端的 tag 帶進本機）
+   3. `git merge refs/remotes/origin/main`（不 rebase，推送時才不需要強制推送；寫完整的名字的原因見開頭的定義）。有衝突先解，解完跑 `scripts/verify.sh`。
    4. 看合併有沒有碰到這個 MR 改過的檔案，兩份清單有重疊的檔案就算碰到：
-      - 這個 MR 改的：`git diff --name-only origin/main...<合併前>`
-      - main 這段期間改的：`git diff --name-only <合併前>...origin/main`
+      - 這個 MR 改的：`git diff --name-only refs/remotes/origin/main...<合併前>`
+      - main 這段期間改的：`git diff --name-only <合併前>...refs/remotes/origin/main`
 
    有衝突，或有重疊，就把合併提交與它之後的提交（例如合併後才發現的語意衝突的修正）當成一個小批次，用相關批次裡最高的檔位審查一次。要審的是衝突的解法（`git show --remerge-diff <合併提交>`）、兩份清單重疊的那些檔案，以及 `<合併提交>..HEAD`，不是 main 上已經審過的全部改動。交給審查者時，範圍的起點用 `<合併前>`，並把這三樣寫進補充說明，請它只審這些。
 
 2. **補齊檢查。**
-   - 以實際的差異（`git diff --name-status origin/main...HEAD` 加上差異內容，只看檔名不夠）對照 `REVIEW.md` 的高風險路徑與檔位表，判法同 `verification-auditor.md` 的「檔位自己判斷」，判斷不了就當 deep。哪一批的檔位判得太低，就補審：範圍是那一批，改用正確的檔位。
+   - 以實際的差異（`git diff --name-status refs/remotes/origin/main...HEAD` 加上差異內容，只看檔名不夠）對照 `REVIEW.md` 的高風險路徑與檔位表，判法同 `verification-auditor.md` 的「檔位自己判斷」，判斷不了就當 deep。哪一批的檔位判得太低，就補審：範圍是那一批，改用正確的檔位。
    - 以後仍要成立的檢查收進測試：能用 pytest 跑的放 `tests/`；要啟動看板與瀏覽器的放 `tests/e2e/<案例>.sh`（介面見 `scripts/e2e.sh` 檔頭）。
    - **回饋到機制。** 同一類發現出現第二次，或這次的發現其實可以由機器擋下，就在源頭修：改基線檢查、加測試，或寫進 `REVIEW.md`、`VERIFY.md`、`CLAUDE.md`。判斷「出現第二次」：用 `docs/mr/*.md` 搜尋各 MR 說明的「自審結果」（每個 MR 的發現都寫在那裡），再對照 `docs/review/log.md` 的「反覆出現的問題」。這次寫的驗收積木若下次用得到，登記到 `VERIFY.md`。
    - 這一步的改動都當成小批次，提交後依檔位審查（照階段 B）。

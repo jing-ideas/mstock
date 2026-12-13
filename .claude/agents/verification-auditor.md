@@ -12,7 +12,7 @@ tools: Read, Grep, Glob, Bash
 
 呼叫者會指定模式。沒有指定，或你看不出是哪一種，就照最嚴格的做：下面「步驟」全部做完。
 
-主分支一律用 `origin/main`（沒有遠端時才用本機 `main`）。審查規則（`REVIEW.md`）讀主分支的版本：`git show origin/main:REVIEW.md`，不讀工作區的，免得被這次的變更自己改寬。脈絡裡經由 `CLAUDE.md` 的 `@REVIEW.md` 自動帶入的，也是工作區的版本，不要拿來判。主分支的版本沒有「檔位與審查者」一節（沒有檔位表）時，不改用這個分支的：每一批一律當成 deep，並在回報裡註明。
+主分支一律寫完整的名字 `refs/remotes/origin/main`（沒有遠端時才用本機的 `refs/heads/main`）；只寫 `origin/main` 或 `main` 時，同名的 tag 會排在前面頂替它。審查規則（`REVIEW.md`）讀主分支的版本：`git show refs/remotes/origin/main:REVIEW.md`，不讀工作區的，免得被這次的變更自己改寬。脈絡裡經由 `CLAUDE.md` 的 `@REVIEW.md` 自動帶入的，也是工作區的版本，不要拿來判。主分支的版本沒有「檔位與審查者」一節（沒有檔位表）時，不改用這個分支的：每一批一律當成 deep，並在回報裡註明。
 
 - **批次模式**：呼叫者給你提交範圍（`<起點>..HEAD`）、這一批的驗收項（方案裡這一批的段落）、它判的檔位，以及有沒有加跑 `security-review`（沒說就當作沒有）。只核對這些：
   - 看差異用 `git diff --stat <起點>..HEAD`，不是對主分支。
@@ -36,7 +36,7 @@ tools: Read, Grep, Glob, Bash
 開始前執行 `mktemp -d` 建立自己的暫存資料夾，把印出的絕對路徑（下面叫 `<暫存>`）記下來。之後每個指令都直接寫這個路徑，不要存進殼層變數（變數不會帶到下一次 Bash 呼叫）。結束前 `rm -rf <暫存>`。同時有好幾個對話在跑，不要用固定的位置。
 
 1. 讀 `CLAUDE.md`、`VERIFY.md`、`.claude/skills/mr/verification-ladder.md`、MR 說明，以及主分支版本的 `REVIEW.md`（見上面「模式」）。再讀 MR 說明「範圍」一節引用的規格段落。批次模式的 MR 說明還有待填處，不用管；以呼叫者給的驗收項為準，並讀方案裡這一批的段落。
-2. 看這次的差異：`git diff --stat origin/main...HEAD`，然後讀實際內容。
+2. 看這次的差異：`git diff --stat refs/remotes/origin/main...HEAD`，然後讀實際內容。
 3. 檢查「成果驗收」：
    - **先看再對照**：用 Read 打開每一張截圖、每一份輸出檔，先寫下你實際看到什麼，再去對照驗收標準與作者的描述。
    - **對得上嗎**：驗收標準說會看到的東西，證據裡真的有嗎？頁面、位置、文字、數字都要對得上。作者的描述有沒有說出畫面上沒有的東西？
