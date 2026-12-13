@@ -174,6 +174,8 @@ expect deny  "git -C . 提交，照目前位置（main）擋下"            'git
 expect deny  "cd . 之後提交，照目前位置（main）擋下"            'cd . && git commit -m "x"' "不要直接在 main 上提交"
 expect deny  "子 shell 裡 cd 之後提交，照目前位置擋下"          '(cd . && git commit -m "x")' "不要直接在 main 上提交"
 expect deny  "pushd 之後提交，照目前位置擋下"                  'pushd . >/dev/null && git commit -m "x"' "不要直接在 main 上提交"
+# 反引號的指令替換算一個單位：裡面的 | 不切斷段落，main 上的提交照樣認得（推送另有「引號可能配錯就問」，這裡只有這一層管）。
+expect ask   "-c 的值是含管線的反引號，在 main 上提交照樣認得"   'git -c x=`echo a | tr a b` commit -m "x"' "寫法不是標準寫法"
 # 前面有環境變數、或全域選項不是 -c、-C 的寫法，不是標準寫法，關卡認不得它是不是提交：問，不放行。
 expect ask   "GIT_DIR 在前面的提交，不是標準寫法，要問"         'GIT_DIR=.git git commit -m "x"' "換了資料夾或版本庫"
 expect ask   "git --git-dir 的提交，不是標準寫法，要問"        'git --git-dir .git commit -m "x"' "換了資料夾或版本庫"
@@ -583,13 +585,26 @@ expect ask   "前面一段是 git stash push（例外），後面那段的推送
 expect ask   "git log 那一行之後換行接推送"                           "git log -1${NL}git 2>/dev/null push --force origin main" "$tomain"
 expect ask   "git log 的參數是含推送的指令替換"                       'git log -1 $(git 2>/dev/null push --force origin main)' "$tomain"
 expect ask   "git log 的參數是含推送的反引號"                         'git log -1 `git 2>/dev/null push --force origin main`' "$odd"
+# 程序替換 <( ) 不在「引號可能配錯就問」的寫法裡，只有「例外只拿掉開頭的 git」這一層管。
+expect ask   "git log 的參數是含推送的程序替換"                       'git log -1 <(git 2>/dev/null push --force origin main)' "$tomain"
 expect ask   "git stash list 那一行之後換行接推送到 HEAD:main"        "git stash list${NL}git 2>/dev/null push origin HEAD:main )" "$odd"
-expect allow "對照：git log 那一行之後換行接 git stash push"          "git log -1${NL}git stash push"
+# 多行指令看得到 git 與 push 就問，例外（git stash push）也不放行：引號配錯時，換行可能其實在字裡（F-7 的根本修法）。
+expect ask   "git log 那一行之後換行接 git stash push（多行一律問）"  "git log -1${NL}git stash push" "$odd"
 # 指令替換裡又有一層引號，換行落在裡層的引號裡：引號的判斷會把它當成在引號外。曾因此放行（驗證審查員實測，e87788d 之後）。
 expect ask   "-c 的值是指令替換，裡層引號裡換行，強制推送 main"      "git -c x=\"\$(echo \"a${NL}b\")\" push --force origin main" "$tomain"
 expect ask   "-c 的值是指令替換，裡層引號裡換行，推送到 HEAD:main"   "git -c user.name=\"\$(printf \"%s\" \"Carl${NL}Chan\")\" push origin HEAD:main" "$odd"
 expect ask   "-c 的值是反引號，裡層引號裡換行，強制推送 main"        "git -c x=\"\`echo \"a${NL}b\"\`\" push --force origin main" "$tomain"
 expect allow "對照：有換行與指令替換，但沒有推送"                    "d=\$(mktemp -d)${NL}git status"
+# 引號可能配錯的寫法：${ }、<( ) 跨行，$( )、反引號、${ } 裡的引號又夾著 ; ' 等字元，$'…' 裡跳脫的單引號。
+# 看得到 git 與 push 就問，git 不在開頭也一樣（Opus 看 F-7 修正時實測曾放行）。
+expect ask   "git 不在開頭，指令替換的裡層引號裡換行"               "x=1; git -c x=\"\$(echo \"a${NL}b\")\" push --force origin main" "$tomain"
+expect ask   "\${ } 的裡層引號裡換行，強制推送 main"                 "git -c user.name=\"\${n:-\"Carl${NL}Chan\"}\" push --force origin main" "$tomain"
+expect ask   "<( ) 裡換行，強制推送 main"                             "git -c core.hooksPath=<(echo a${NL}echo b) push --force origin main" "$tomain"
+expect ask   "單行：指令替換的裡層引號裡有分號"                       'git -c user.name="$(echo "Carl;Chan")" push --force origin main' "$tomain"
+expect ask   "單行：反引號的裡層引號裡有分號"                         'git -c x="`echo "a;b"`" push --force origin main' "$tomain"
+expect ask   '單行：${ } 的裡層引號裡有分號'                          'git -c user.name="${n:-"a;b"}" push --force origin main' "$tomain"
+expect ask   "單行：$'…' 裡跳脫的單引號"                             "git -c x=\$'it\\'s' push --force origin main" "$tomain"
+expect allow "對照：單行的指令替換，沒有推送"                         'git log -1 --format=%H "$(cat ref.txt)"'
 # 很長的指令也要在 hook 的時限（15 秒）內判斷完：一行一個例外形狀的 git log … push，最後接一個真的推送。
 # 曾經比對會跨行一路延伸到最後一個 push，又每命中一次例外就從頭重掃，170 行要 48 秒（驗證審查員實測）；
 # 只修掉從頭重掃、比對仍跨行時，400 行要 37 秒、300 行約 15 秒。

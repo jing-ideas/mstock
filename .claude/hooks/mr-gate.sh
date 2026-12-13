@@ -234,7 +234,7 @@ GATED_PUSH="(^|[^[:alnum:]_.-])git([[:space:]]+${GOPT}([[:space:]]+${GVAL})?)*[[
 SEGSPAN="([^;&|\"'\\\\${NL}]|${QSPAN})*"
 LOOSE_PUSH="(^|[^[:alnum:]_.-])git[[:space:]](${SEGSPAN}[[:space:]\"'])?push${ENDW}${ARGSPAN}"
 NOT_PUSH="^[^[:alnum:]_.-]?git[[:blank:]]+(stash|log|grep|show|diff)[[:blank:]]"
-# 看得到 git 這個指令（前後不是名稱的一部分）。跨行的指令替換認不出形狀時用，見 hook 裡推送的那一節。
+# 看得到 git 這個指令（前後不是名稱的一部分）。引號可能配錯的指令用，見 hook 裡推送的那一節。
 LINE_GIT="(^|[^[:alnum:]_.-])git[[:space:]]"
 hasf() { [[ $JOINED =~ $1 ]]; }
 is_gated() {
@@ -489,12 +489,17 @@ hook() {
       bad=$lm; break
     done
   fi
-  # 上面的引號判斷不認得 $( )、反引號裡又有一層引號：換行落在裡層的引號裡（git -c x="$(echo "a<換行>b")" push），
-  # 會被當成在引號外，不跨行的偵測就看不到後面的 push。所以指令同時有換行與指令替換，又看得到 git 與 push
-  # 這兩個字時，不判斷形狀，一律詢問（git stash push 這類例外在這裡也問）。只用字串比對，指令再長也不會變慢。
-  if [ -z "$bad" ] && [[ $rest == *"$NL"* ]] && [[ $rest == *'$('* || $rest == *'`'* ]] \
-     && [[ $rest =~ $LINE_GIT ]] && [[ $rest == *push* ]]; then
-    bad=$rest
+  # 上面的引號判斷不完全照 shell：$( )、反引號、${ } 裡又有一層引號，或 $'…' 裡跳脫的單引號，
+  # 都可能讓引號配錯，裡面的換行與 ; & | 被當成在引號外，git 與 push 就接不起來
+  # （git -c x="$(echo "a<換行>b")" push、git -c x="$(echo "a;b")" push、git -c x=$'it\'s' push）。
+  # 備用的偵測又不跨引號外的換行，<( ) 這類跨行的寫法也一樣接不起來。
+  # 所以指令有好幾行，或有這些寫法時，只要看得到 git 與 push 這兩個字，不判斷形狀，一律詢問
+  # （git stash push 這類例外在這裡也問）。只用字串比對，指令再長也不會變慢。
+  if [ -z "$bad" ] && [[ $rest =~ $LINE_GIT ]] && [[ $rest == *push* ]]; then
+    if [[ $rest == *"$NL"* ]] || [[ $rest == *'$('* ]] || [[ $rest == *'`'* ]] \
+       || [[ $rest == *'${'* ]] || [[ $rest == *"\$'"* ]]; then
+      bad=$rest
+    fi
   fi
   [ -n "$bad" ] || exit 0
   if [ "$effective" = "$MAIN_BRANCH" ] \
