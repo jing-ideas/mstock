@@ -60,8 +60,8 @@
 | 1 | Gemini 的唯讀包裝 `consult-agy.sh` | deep |
 | 2 | 既有機制在多個 worktree 下正常運作：關卡改看指令所在的資料夾、反向檢查的暫存位置 | deep |
 | 3 | wtp 設定、累積的 e2e、蓋章時跑 e2e | deep |
-| 4 | `mr` 技能：新流程、MR 說明樣板、方案樣板 | standard |
-| 5 | 子代理與規則文件：實作者、quick 審查員、驗證審查員的批次模式、REVIEW／VERIFY／CLAUDE、審查紀錄 | standard |
+| 4 | `mr` 技能：新流程、MR 說明樣板、方案樣板 | standard（照規則應為 deep：主分支的 `REVIEW.md` 還沒有檔位表，每一批都當 deep） |
+| 5 | 子代理與規則文件：實作者、quick 審查員、驗證審查員的批次模式、REVIEW／VERIFY／CLAUDE、審查紀錄 | standard（照規則應為 deep，理由同上） |
 | 6 | 審查只用 Claude：檔位表與 `mr` 技能拿掉 Gemini 審查（開 PR 之後照使用者的決定加的） | deep |
 
 先做批次 1，後面的批次就能用它請 Gemini 審查。批次 6 起審查只用 Claude，不再送 Gemini 審查。
@@ -268,6 +268,7 @@ AGY_MODEL="gemini-4-neon-xhigh"
 - `SKILL.md`：拿掉送 Gemini 審查的步驟；`consult-agy.sh` 只用在階段 A 的雙方案。被拿掉那一步裡定義的臨時 worktree 路徑，搬到並行一段。
 - `VERIFY.md`：`consult-agy.sh` 只登記 `plan`，註明 `review` 留著不用。
 - `consult-agy.sh` 本身、它的測試與反向檢查清單不動（改它是第一層，留待下次改這支腳本時拿掉 `review`）。
+- 第 2 輪審查後加：`SKILL.md` 的蓋章並提 MR 一步補上「PR 開出之後又有新提交，推送後用 `gh pr edit` 從 MR 說明重寫內文」。
 
 驗證：檔位表只拿掉了 Gemini、其他規則一字未動；`SKILL.md` 沒有送 Gemini 審查的步驟；沒有指向已刪內容的引用；各文件對「誰審查」說法一致；`scripts/verify.sh` 通過。
 
