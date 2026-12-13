@@ -40,10 +40,10 @@ argument-hint: "[start <任務說明> | finish]"
 
 ## 階段 A：開工（寫程式之前）
 
-1. **在自己的 worktree 開工。** 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在裡面寫程式。一個功能一個 worktree、一個終端機、一個對話。在主資料夾（工作區要乾淨）執行下面這行。類型用 feat、fix、refactor、docs、chore；開頭先確認主資料夾停在 main，不在 main 就整行停下（先 `git switch main`），免得從舊的 main 開工：
+1. **在自己的 worktree 開工。** 主資料夾一直停在 main，放 `.env`，只用來開新的 worktree 與看真實資料，不在裡面寫程式。一個功能一個 worktree、一個終端機、一個對話。在主資料夾（工作區要乾淨）執行下面這行。類型用 feat、fix、refactor、docs、chore；開頭先確認主資料夾停在 main，不在 main 就整行停下（先 `git switch main`），免得從舊的 main 開工。拉取寫 `refs/heads/main` 而不是 `main`：遠端若有名叫 main 的 tag，寫 `main` 會拉到那個 tag，代管平台保護主分支的規則管不到 tag：
 
    ```bash
-   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin main && wtp add -b <類型>/<名稱> main
+   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin refs/heads/main && wtp add -b <類型>/<名稱> main
    ```
 
    接著把下面這行交給使用者，在新的終端機執行（先把 `<主資料夾>` 換成實際路徑），並把使用者的原話帶過去，新的對話從第 2 步接手。用 `command wtp`，因為裝了 wtp 的殼層設定之後，`wtp` 是殼層函式，放在 `$(…)` 裡什麼都不印、結束碼還是 0。名稱打錯、沒印出路徑、或印出的就是主資料夾本身，整行都會停下，不會在原地啟動 claude。`-ef` 比的是兩個資料夾是不是同一個，所以從不同大小寫或符號連結進主資料夾，也擋得住（bash 內建的 `pwd -P` 會保留打進去的大小寫，不能拿來比）：
@@ -137,7 +137,7 @@ argument-hint: "[start <任務說明> | finish]"
 1. **同步 main。** 依序做，每個指令單獨執行（不要用 `&&` 串起來）：
    1. `git rev-parse HEAD`：記下輸出，下面叫 `<合併前>`。要在 fetch 之前記。事後才想起來也能補救：合併提交的第一個父提交 `<合併提交>^1` 就是合併前的提交。
    2. `git fetch origin`
-   3. `git merge origin/main`（不 rebase，推送時才不需要強制推送）。有衝突先解，解完跑 `scripts/verify.sh`。
+   3. `git merge refs/remotes/origin/main`（不 rebase，推送時才不需要強制推送；寫完整的名字，遠端若有名叫 `origin/main` 的 tag，只寫 `origin/main` 會合併到那個 tag）。有衝突先解，解完跑 `scripts/verify.sh`。
    4. 看合併有沒有碰到這個 MR 改過的檔案，兩份清單有重疊的檔案就算碰到：
       - 這個 MR 改的：`git diff --name-only origin/main...<合併前>`
       - main 這段期間改的：`git diff --name-only <合併前>...origin/main`
@@ -170,7 +170,7 @@ argument-hint: "[start <任務說明> | finish]"
 7. **合併之後。** 這個 worktree 的對話先結束，由使用者在主資料夾的終端機執行下面這行（不要在 worktree 的對話裡 `cd` 過去）。主資料夾不在 main 就整行停下；`wtp remove --with-branch` 把 worktree 與分支一起刪掉，分支還沒合併時不會刪：
 
    ```bash
-   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin main && wtp remove --with-branch <分支>
+   [ "$(git branch --show-current)" = main ] && git pull --ff-only origin refs/heads/main && wtp remove --with-branch <分支>
    ```
 
 ## 合併之後發現問題

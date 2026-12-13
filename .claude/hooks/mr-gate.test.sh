@@ -271,6 +271,7 @@ expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值裡有 ; 與�
 expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，-c 的值是含管線的指令替換，提交要問" 'git -c user.name=$(git config user.name | tr a-z A-Z) commit -m x' "$other"
 expect_at allow "$ext" "$repo" "cwd 在別的版本庫，不是關卡要判斷的指令照放行" 'git status'
 expect_at allow "$ext" "$repo" "cwd 在別的版本庫，推送不是關卡要判斷的指令，放行" 'git push --force origin main'
+expect_at ask   "$ext" "$repo" "cwd 在別的版本庫，推送後面接提交，推送遮不住別的版本庫的詢問" 'git push origin feat/ext && git commit -m x' "$other"
 expect_same "cwd 在別的版本庫時，它的設定檔沒有被執行（沒有留下記號檔）" "$([ -e "$marker" ] && echo 有 || echo 沒有)" 沒有
 # 專案停在已蓋章的功能分支（CLAUDE_PROJECT_DIR 指向 ${wt}，feat/wt 已蓋章），指令卻在另一份 clone、巢狀或不相干的版本庫裡執行。
 # 舊版退回用專案的分支判斷：已蓋章，放行；實際上指令在那裡停在 main 提交、合併、開 PR。
@@ -331,7 +332,7 @@ nf="找不到版本庫"
 for c in 'git commit -m x' 'git merge --no-ff feat/wt' 'gh pr create --fill' 'git rebase main' \
          '(git pull)' 'git commit -m x;echo done' 'gh pr create;echo ok' '(gh pr create)' 'git am<x.patch' 'glab mr create;echo ok' \
          '(gh pr merge 12)' 'git commit -m x|cat' "git -c \"a=1${NL}2\" commit -m x" 'gh pr new --fill' \
-         'git -c user.name="Carl Chan" commit -m x' 'git -c "a.b=1;2" commit -m x' "git -c 'url.x.insteadOf=a|b' commit -m x" \
+         'git -c user.name="A B" commit -m x' 'git -c "a.b=1;2" commit -m x' "git -c 'url.x.insteadOf=a|b' commit -m x" \
          'gh --repo "a;b" pr create --fill' 'gh pr -R "a&b" merge 12'; do
   expect_at ask "$nogit" "" "找不到版本庫時，關卡要判斷的指令要使用者確認：$c" "$c" "$nf"
 done
@@ -391,6 +392,7 @@ expect_at ask "$wt" "$repo" "包在引號裡交給另一個 shell 的 cd 與提�
 expect_at allow "$wt" "$repo" "換了資料夾，但後面不是關卡要判斷的指令（git log），放行" "cd \"$repo\" && git log --oneline -3"
 expect_at allow "$wt" "$repo" "換了資料夾，但後面不是關卡要判斷的指令（git status），放行" "git -C \"$repo\" status"
 expect_at allow "$wt" "$repo" "換了資料夾，但後面是推送，不是關卡要判斷的指令，放行" "cd \"$repo\" && git push --force origin main"
+expect_at ask "$wt" "$repo" "換了資料夾，推送後面接提交，推送遮不住換資料夾的詢問" "cd \"$repo\" && git push origin feat/wt && git commit -m x" "$sw"
 # 選項與值之間是空格、env 的 --chdir、跳脫的換行把 cd 拆成兩段、引號裡有換行。
 expect_at ask "$wt" "$repo" "git --git-dir 與值之間是空格"       "git --git-dir \"$repo/.git\" commit -m x" "$sw"
 expect_at ask "$wt" "$repo" "git --work-tree 與值之間是空格"     "git --work-tree \"$repo\" commit -m x" "$sw"

@@ -1056,7 +1056,7 @@
       "replace": [
         [
           "  # 規則 1：不在主分支上直接提交。\n",
-          "  # 規則 1：不在主分支上直接提交。\n  if [ -n \"$gated\" ] && [[ $TXT =~ $DIR_SWITCH ]]; then ask \"換了資料夾或版本庫，先問。\"; fi\n"
+          "  # 規則 1：不在主分支上直接提交。\n  if [ -n \"$gated\" ] && [[ $JOINED =~ $DIR_SWITCH ]]; then ask \"換了資料夾或版本庫，先問。\"; fi\n"
         ]
       ]
     },
@@ -1291,6 +1291,24 @@
         [
           "GIT_SUBS='commit|merge|cherry-pick|revert|rebase|pull|am|reset'",
           "GIT_SUBS='commit|merge|cherry-pick|revert|rebase|pull|am|reset|push'"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住換資料夾的詢問（同一條指令裡有推送時不問）",
+      "replace": [
+        [
+          "  if [ -n \"$gated\" ] && [[ $JOINED =~ $DIR_SWITCH ]]; then\n",
+          "  if [ -n \"$gated\" ] && [[ $JOINED =~ $DIR_SWITCH ]] && [[ $JOINED != *\"git push\"* ]]; then\n"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住別的版本庫的詢問（同一條指令裡有推送時放行）",
+      "replace": [
+        [
+          "        [ -n \"$gated\" ] || exit 0\n        ask \"指令在別的版本庫執行",
+          "        [ -n \"$gated\" ] && [[ $JOINED != *\"git push\"* ]] || exit 0\n        ask \"指令在別的版本庫執行"
         ]
       ]
     }

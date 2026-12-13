@@ -382,6 +382,20 @@ show() {  # show <指令> <修正前> <修正後>
     must_be "修正後，在外部版本庫裡 ${shown}" "$a" "要你確認"
     must_be "修正後，外部版本庫的記號檔" "$a_marker" "沒有出現"
   done
+
+  echo "情境七：推送不再經過關卡（批次 7）。遠端 main 由 GitHub 的規則擋下直接推送與強制推送，本機不重複擋。"
+  echo "指令在主資料夾的 main 上執行。推送後面接著提交時，提交照樣擋下：推送遮不住別的規則。"
+  git -C "$gate_repo" switch -q main
+  shown="git push --force origin main"
+  b=$(ask_gate "$gate_before" "$gate_repo" "$gate_repo" "$shown")
+  a=$(ask_gate "$gate_after" "$gate_repo" "$gate_repo" "$shown")
+  show "$shown" "$b" "$a"
+  must_be "修正前，${shown}" "$b" "要你確認"
+  must_be "修正後，${shown}" "$a" "放行"
+  shown="git push origin feat/wt && git commit -m 修改"
+  a=$(ask_gate "$gate_after" "$gate_repo" "$gate_repo" "$shown")
+  printf '  $ %s\n    修正後：%s\n\n' "$shown" "$a"
+  must_contain "修正後，${shown}" "$a" "不要直接在 main 上提交"
 } > "$out/gate-worktree.txt"
 
 # ---------------------------------------------------------------- 用 wtp 建工作區（批次 3）
