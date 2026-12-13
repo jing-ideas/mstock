@@ -49,3 +49,12 @@ feat/wt 還沒自審，正確的做法是擋下。
   $ gh pr create --fill（在外部版本庫裡）
     修正後：要你確認；記號檔沒有出現
 
+情境七：推送不再經過關卡（批次 7）。遠端 main 由 GitHub 的規則擋下直接推送與強制推送，本機不重複擋。
+指令在主資料夾的 main 上執行。推送後面接著提交時，提交照樣擋下：推送遮不住別的規則。
+  $ git push --force origin main
+    修正前：要你確認
+    修正後：放行
+
+  $ git push origin feat/wt && git commit -m 修改
+    修正後：擋下：不要直接在 main 上提交。請先開分支（git switch -c <類型>/<名稱>），再依 mr 技能的流程進行。
+
