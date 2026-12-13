@@ -375,7 +375,7 @@ show() {  # show <指令> <修正前> <修正後>
   printf 'MAIN_BRANCH=not-main\n: > "%s/foreign-marker"\n' "$work" > "$foreign/.claude/mr.conf"
   printf '外部\n' > "$foreign/README.md"
   commit_all "$foreign" "外部版本庫"
-  for shown in "git commit -m 修改" "git push -u origin main" "gh pr create --fill"; do
+  for shown in "git commit -m 修改" "git merge feat/x" "gh pr create --fill"; do
     a=$(ask_gate "$gate_after" "$gate_wt" "$foreign" "$shown" | tidy)
     if [ -e "$work/foreign-marker" ]; then a_marker="出現了"; else a_marker="沒有出現"; fi
     printf '  $ %s（在外部版本庫裡）\n    修正後：%s；記號檔%s\n\n' "$shown" "$a" "$a_marker"

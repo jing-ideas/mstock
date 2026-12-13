@@ -10,14 +10,15 @@
 #   1. 不在主分支上直接提交（第一次提交與合併提交除外）。
 #   2. 分支沒有蓋章，或蓋章之後又有新提交，就不能提 MR，也不能合併進主分支。
 #   3. 合併進主分支，交給使用者本人確認。
-#      推送只放行一種標準寫法：git push [-u] <遠端> <已存在的本機功能分支>。
-#      其餘的推送（主分支、強制推送、認不得的寫法）都交給使用者本人確認。
+#
+# 推送不檢查：推送不是這支關卡要判斷的指令。遠端主分支要靠代管平台的規則保護
+# （禁止直接推送、強制推送與刪除，合併前必須經過 PR，沒有人能略過），本機不重複擋。
 #
 # 關卡能擋什麼、不能擋什麼：
 #   關卡讀的是指令的文字，不是 git 真正執行的動作。常見的寫法認得出來；
 #   刻意偽裝的寫法（用引號或反斜線拆開字、殼層別名、eval、find -execdir、用 python 或 bash -c 包一層、
 #   git -c alias.*、GIT_CONFIG_COUNT 之類的設定注入、git update-ref、git branch -f、gh api …/merge）擋不住。
-#   遠端的保護要靠代管平台的分支保護；這支關卡負責擋住不小心與常見的錯誤寫法。
+#   這支關卡負責擋住不小心與常見的錯誤寫法；遠端的保護交給代管平台的規則。
 #   指令裡的文字，包括提交訊息、MR 標題與內文，一律當成指令的一部分來看，不嘗試「把訊息從指令裡分出來」：
 #   那要正確判斷引號、heredoc、指令替換，審查證明很容易看錯，會把真的 cd、git commit 藏起來。
 #   代價是訊息或 MR 內文寫到 cd、-C、-R、--head、gh pr create 這些字時，關卡會多問一次。這是刻意的。
@@ -163,40 +164,24 @@ ask() {
 CMD=""
 has() { printf '%s\n' "$JOINED" | grep -Eq -- "$1"; }
 
-# 標準寫法的推送：一個完整的指令，只有「git push [-u] <遠端> <分支>」，後面最多接 2>&1。
-#   - 前面是指令的開頭：整條指令的開頭，或接在 ; && || | ( 換行之後，而且這些符號沒有被反斜線跳脫、
-#     也不是 >| 這種重導向的一部分。git 前面不能有別的字：環境變數可以改掉 git 的設定。
-#   - git 與 push 之間什麼都沒有：-c、-C 這類全域選項可以改掉推送的目的地或換一個版本庫。
-#   - 各段之間只能是空格或定位字元。換行在 shell 裡是指令的分隔，不是空白。
-#   - 遠端只能是名字，不能是網址、路徑或選項。分支的第一個字不能是連字號：git 會把 -f 當成選項。
-#   - 分支後面緊接著指令的結尾：行尾，或 ; && || | )。其他東西（例如 &> 之後的 --force）一概不認。
-# 群組：1 前面的文字，2 指令開頭的符號，7 遠端，8 分支，10 指令結尾的符號。
 NL='
-'
-ROUTINE_PUSH='^(.*)(^|(^|[^\\>])(;|&&|[|]|[(]|'"$NL"'))[[:blank:]]*git[[:blank:]]+push[[:blank:]]+((-u|--set-upstream)[[:blank:]]+)?([A-Za-z0-9][A-Za-z0-9._-]*)[[:blank:]]+([A-Za-z0-9_][A-Za-z0-9._/-]*)([[:blank:]]+2>&1)?[[:blank:]]*($|[;)'"$NL"']|&&|[|])'
-# [^\\>] 代表「不是反斜線，也不是 >」。反斜線寫兩次，不論方括號裡的反斜線被當成一般字元還是跳脫字元，意思都一樣。
-
-# 標準寫法裡的分支必須是已存在的本機分支，而且不是主分支。用 for-each-ref 比對完整的名字：
-# 在不分大小寫的檔案系統上，show-ref 會把 MAIN、Feat/X 當成 main、feat/x。
-routine_branch() {  # routine_branch <分支>
-  [ "$1" != "$MAIN_BRANCH" ] && [ "$(git for-each-ref --format='%(refname)' "refs/heads/$1")" = "refs/heads/$1" ]
-}
+'   # 換行：跳脫的換行要先接起來，指令的分隔與開頭的符號也要認得它
 
 # 子指令名稱的結尾：後面不是字母、數字、底線、句點、連字號，或已經是指令的結尾。
-# 所以 git commit;echo、(git pull)、git am<x.patch、git push" 的子指令都有結尾，git commit-tree 沒有。
+# 所以 git commit;echo、(git pull)、git am<x.patch、"git merge" 的子指令都有結尾，git commit-tree 沒有。
 ENDW='([^[:alnum:]_.-]|$)'
 
-# 指令是不是關卡要判斷的種類：提交、合併、改寫歷史、推送，以及在代管平台上建立或合併 MR。
+# 指令是不是關卡要判斷的種類：提交、合併、改寫歷史，以及在代管平台上建立或合併 MR（推送不在內）。
 # 粗略偵測，寧可多抓：多抓只是多問一次，漏抓會讓規則被繞過。git 與子指令之間可以隔著任何選項，
 # 子指令前面可以是空白或引號（git "commit"）。
 # 偵測看的是 JOINED（跳脫的換行已經接起來），整條指令當成一段：bash 的 =~ 裡，[^;&|] 與 [[:space:]]
 # 都跨得過換行。換行可以出現在引號裡（git -c "a=1<換行>2" -C <別處> commit），不能因為跨行就認不出來；
 # 兩個指令分在兩行時也會被當成同一段，結果只是多問一次。
 JOINED=""
-GIT_SUBS_NOPUSH='commit|merge|cherry-pick|revert|rebase|pull|am|reset'
+GIT_SUBS='commit|merge|cherry-pick|revert|rebase|pull|am|reset'
 # 「同一個指令段落裡的任何文字」：引號外不含 ; & |（那是指令的分隔），引號裡什麼都可以。
 # 成對的雙引號（裡面認得 \"）、成對的單引號，以及引號外的「\ 加任一字」，各算一個單位。
-# 所以 git -c user.name="Carl Chan" push、git -c "a=1;2" commit、git -c 'url.x.pushInsteadOf=a|b' push
+# 所以 git -c user.name="Carl Chan" commit、git -c "a=1;2" commit、git -c 'url.x.insteadOf=a|b' commit
 # 這些引號裡有空格、; & | 或換行的寫法都跨得過去。只用 [^;&|] 來跨的話，引號裡的 ; & | 會把段落切斷，
 # 後面的子指令就認不出來。沒有成對的引號不算：關卡不猜它的意思。
 Q_DQ='"([^"\\]|\\.)*"'
@@ -208,37 +193,12 @@ Q_REDIR='[<>]&|&>|>\|'
 Q_SUB='\$\([^()]*\)|`[^`]*`'
 QSPAN="${Q_DQ}|${Q_SQ}|${Q_ESC}|${Q_REDIR}|${Q_SUB}"
 OPTSPAN="([^;&|\"'\\\\]|${QSPAN})*"    # 一個指令段落裡的任何文字（可以是空的）
-# 推送指令 push 後面的參數，只用來看有沒有點名主分支。右括號與換行也算結尾：(git push origin x) 的 ) 之後、
-# 下一行的文字都不算它的參數（否則下一行的 echo main 會讓詢問的理由寫成「推送 main」）。
-# 引號字元也可以當一般字元：沒有成對的引號時（bash -c 'git push origin main'）照樣取到行尾；成對的引號裡的 ; & | 另外跨得過去。
-ARGSPAN="([^;&|)\\\\${NL}]|${QSPAN})*"
-# 一個殼層「字」裡的一個單位（不含空白與引號外的 ; & |）：全域選項與它的值用。值可以從字的中間開始有引號：
-# user.name="Carl Chan"。WFIRST 是不以連字號開頭的字的第一個單位。
-WCH="[^[:space:];&|\"'\\\\]|${QSPAN}"
-WFIRST="[^-[:space:];&|\"'\\\\]|${QSPAN}"
-GOPT="-(${WCH})*"                      # 全域選項：-c、-C、--git-dir=…、--namespace
-GVAL="(${WFIRST})(${WCH})*"            # 全域選項後面隔著空格接的值
-GATED_GIT="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?(${GIT_SUBS_NOPUSH}|push)${ENDW}"
-GATED_GIT_NOPUSH="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?(${GIT_SUBS_NOPUSH})${ENDW}"
+GATED_GIT="(^|[^[:alnum:]_.-])git[[:space:]](${OPTSPAN}[[:space:]\"'])?(${GIT_SUBS})${ENDW}"
 GATED_HOST_CREATE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]](${OPTSPAN}[[:space:]\"'])?(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?(create|new)${ENDW}"
 GATED_HOST_MERGE="(^|[^[:alnum:]_.-])(gh|glab)[[:space:]](${OPTSPAN}[[:space:]\"'])?(pr|mr)[[:space:]]+(${OPTSPAN}[[:space:]])?(merge|accept)${ENDW}"
-# 推送的偵測刻意比標準寫法寬（推送另有一套完整的檢查），說明見 hook 裡推送的那一節。
-# 與上面幾個不同，git 與 push 之間只認「全域選項（可接一個值）」，不是任何文字：git stash push、
-# git log --grep push 不是推送。push 後面不要求結尾，所以 push 開頭的子指令（例如自訂別名 pushf）也算。
-GATED_PUSH="(^|[^[:alnum:]_.-])git([[:space:]]+${GOPT}([[:space:]]+${GVAL})?)*[[:space:]]+push([[:space:]]${ARGSPAN})?"
-# GATED_PUSH 認不出、但同一段裡看得到 git … push 的：一律當成推送（預設詢問）。例如 git 與 push 之間
-# 有重導向（git 2>/dev/null push）、值裡的指令替換又夾著引號（-c x="$(echo "a b")"）。
-# 例外只有明確知道不是推送的：git stash push，以及 git log、grep、show、diff 後面的 push（只是參數）。
-# 引號外的換行和 ; 一樣是指令的分隔，所以這裡用 SEGSPAN（不跨引號外的換行），不用 OPTSPAN：
-# 跨行的話，每一個比對都會一路延伸到最後一個 push，指令一長就慢到超過 hook 的時限。
-SEGSPAN="([^;&|\"'\\\\${NL}]|${QSPAN})*"
-LOOSE_PUSH="(^|[^[:alnum:]_.-])git[[:space:]](${SEGSPAN}[[:space:]\"'])?push${ENDW}${ARGSPAN}"
-NOT_PUSH="^[^[:alnum:]_.-]?git[[:blank:]]+(stash|log|grep|show|diff)[[:blank:]]"
-# 看得到 git 這個指令（前後不是名稱的一部分）。引號可能配錯的指令用，見 hook 裡推送的那一節。
-LINE_GIT="(^|[^[:alnum:]_.-])git[[:space:]]"
 hasf() { [[ $JOINED =~ $1 ]]; }
 is_gated() {
-  hasf "$GATED_GIT" || hasf "$GATED_HOST_CREATE" || hasf "$GATED_HOST_MERGE" || hasf "$GATED_PUSH"
+  hasf "$GATED_GIT" || hasf "$GATED_HOST_CREATE" || hasf "$GATED_HOST_MERGE"
 }
 
 # 指令自己換了資料夾或版本庫：cd、chdir（zsh 的內建指令，代理的 Bash 工具跑的就是 zsh）、pushd、popd，
@@ -260,7 +220,7 @@ SUSPECT_FLAG='["'"'"']-|(^|[[:space:]])-[-[:alnum:]_]*["'"'"'\\]'
 # 還看得到要判斷的指令，就是認不得的寫法（前面有環境變數、command、time，帶路徑、全域選項等）。
 SB='(^|[;&|({'"$NL"']|\$\()[[:blank:]]*'
 GB="${SB}([^[:space:];&|]*/)?git([[:blank:]]+-[cC][[:blank:]]+[^[:space:]]+)*[[:blank:]]+"
-STD_SEGMENT="${GB}(${GIT_SUBS_NOPUSH})${ENDW}|${SB}(gh[[:blank:]]+pr|glab[[:blank:]]+mr)[[:blank:]]+(create|new)${ENDW}"
+STD_SEGMENT="${GB}(${GIT_SUBS})${ENDW}|${SB}(gh[[:blank:]]+pr|glab[[:blank:]]+mr)[[:blank:]]+(create|new)${ENDW}"
 LEFTOVER=""
 leave_nonstandard() {  # 看的是整條指令：提交訊息、MR 內文裡寫到的 gh pr create 也算（多問一次，見檔頭）
   local rest=$JOINED m pre re="^(.*)(${STD_SEGMENT})"
@@ -304,9 +264,9 @@ hook() {
   #     只有 cwd 跟著指令走。先看 CLAUDE_PROJECT_DIR 的話，會拿主資料夾的分支判斷 worktree 裡的指令：
   #     可能誤擋 worktree 裡的提交，也可能讓還沒蓋章的分支提出 MR。
   #   - cwd 是空的、或不在任何版本庫裡：git 指令在那裡本來就跑不起來，用專案版本庫判斷。
-  #   - cwd 在別的版本庫裡：指令實際是在那個版本庫執行。它的分支、remote.*.push、push.default
-  #     都和專案無關，拿專案的分支判斷會放行不該放行的指令（例如那裡停在 main 提交、合併，
-  #     或那裡的設定讓 git push origin feat/x 推到遠端的 main），所以要問使用者，也不載入它的設定檔。
+  #   - cwd 在別的版本庫裡：指令實際是在那個版本庫執行。它的分支與設定都和專案無關，
+  #     拿專案的分支判斷會放行不該放行的指令（例如那裡停在 main 提交、合併、提 MR），
+  #     所以要問使用者，也不載入它的設定檔。
   #   - CLAUDE_PROJECT_DIR 有設卻查不到版本庫（或進不去）：不知道專案在哪裡，不退回別的資料夾，要問使用者。
   # CLAUDE_PROJECT_DIR 沒設才退回 cwd，再退回這個行程自己所在的資料夾；這兩個沒有信任的依據，
   # 所以不載入它們的設定檔（用預設值）。退路的值都要先確定不是空的：enter_repo 收到空字串時
@@ -416,12 +376,12 @@ hook() {
   #     gh -R … pr create、包在 if 或迴圈裡）。
   #   - 在 main 上的提交、合併與改寫歷史（git --no-pager commit、command git commit、LANG=C git commit、git "commit"……）。
   #     不在 main 上的這些操作本來就不受限制，認不認得都不影響結果。
-  # 推送有自己的一套（見下面），合併 MR 都要問（見下面）。
+  # 合併 MR 都要問（見下面）。
   leave_nonstandard
   if [[ $LEFTOVER =~ $GATED_HOST_CREATE ]]; then
     ask "$pr_ask"
   fi
-  if [ "$effective" = "$MAIN_BRANCH" ] && [[ $LEFTOVER =~ $GATED_GIT_NOPUSH ]]; then
+  if [ "$effective" = "$MAIN_BRANCH" ] && [[ $LEFTOVER =~ $GATED_GIT ]]; then
     ask "這條指令在 ${MAIN_BRANCH} 上提交、合併或改寫歷史，但寫法不是標準寫法（git commit … 前面不加別的東西，全域選項只有 -c、-C），關卡認不得它，需要你本人確認。"
   fi
 
@@ -439,74 +399,8 @@ hook() {
   if hasf "$GATED_HOST_MERGE"; then
     ask "在代管平台上合併 MR 需要你本人確認。"
   fi
-  # 推送：只放行一種標準寫法，其餘都要使用者確認。
-  # 要判斷一次推送會不會動到遠端的主分支、會不會改寫遠端的歷史，得知道 git 怎麼解讀參數，
-  # 而寫法列舉不完。所以反過來做：只認得「git push [-u] <遠端> <已存在的本機功能分支>」，
-  # 認不得的就問。
-  #
-  # 檢查的是整條指令，不是其中一段：先找出完整的標準寫法（見 ROUTINE_PUSH），逐一確認分支，
-  # 再把它從指令裡拿掉。拿掉之後，剩下的文字裡只要還看得到推送，就要確認。
-  # 夾在別處的選項、前面的環境變數、後面多出的參數，都會留在剩下的文字裡被看到。
-  #
-  # GATED_PUSH：怎樣算「看得到推送」。刻意比上面的 G 寬，因為推送是唯一會把東西送到外面的動作：
-  # git 前面是什麼都可以（環境變數、then、time、引號），git 與 push 之間可以有全域選項。
-  # 全域選項後面可以接一個值（-C 目錄、--git-dir .git、-c "名稱=有 空格 的值"），
-  # 不必知道是哪幾個選項要接值：git 的全域選項最多接一個值。
-  # 代價是多問：指令裡只是提到 git push 這幾個字（例如寫在提交訊息裡）也會被當成推送；
-  # git --no-pager log --grep push 這種寫法也會，因為 log 會被當成 --no-pager 的值。
-  local rest=$JOINED m pre lead remote name term upstream bad=""
-  while [[ $rest =~ $ROUTINE_PUSH ]]; do
-    m=${BASH_REMATCH[0]}; pre=${BASH_REMATCH[1]}; lead=${BASH_REMATCH[2]}
-    remote=${BASH_REMATCH[7]}; name=${BASH_REMATCH[8]}; term=${BASH_REMATCH[10]}
-    routine_branch "$name" || { bad=${m#"$pre"}; break; }
-    # 分支後面沒寫冒號時，git 推到哪個分支由設定決定。git 的 builtin/push.c 只有兩條路會換掉目的地：
-    # remote.<遠端>.push；以及 push.default 是 upstream（舊名 tracking）而且分支設了別的上游。
-    # 兩者都可能讓 git push <遠端> <分支> 落在主分支。
-    # git 實際上還要求 branch.<分支>.remote 有設（任何遠端都算）。這裡不看這一項，寧可多問。
-    [ -z "$(git config --get-all "remote.${remote}.push")" ] \
-      || ask "遠端 ${remote} 設定了 remote.${remote}.push，這次推送可能落在別的分支（包括 ${MAIN_BRANCH}），需要你本人確認。"
-    case "$(git config --get push.default)" in
-      upstream|tracking)
-        upstream=$(git config --get-all "branch.${name}.merge")
-        [ -z "$upstream" ] || [ "$upstream" = "refs/heads/${name}" ] \
-          || ask "push.default 是 upstream，而且分支 ${name} 的上游是 ${upstream}，這次推送可能落在那裡，需要你本人確認。" ;;
-    esac
-    # 在比對到的位置原地換掉，前後的文字原封不動。不能用「換掉第一個長得一樣的字串」：
-    # 同樣的字可能更早出現在另一個指令裡，換錯地方會把那個指令後面的參數藏起來。
-    rest="${pre}${lead} :${term}${rest#"$m"}"
-  done
-  # 用 bash 的 =~ 對整段文字比對，不逐行：引號裡可以有換行（git -c "a=1<換行>2" push），逐行會把它切斷。
-  if [ -z "$bad" ] && [[ $rest =~ $GATED_PUSH ]]; then bad=${BASH_REMATCH[0]}; fi
-  # 預設詢問：GATED_PUSH 的形狀認不出，但看得到 git … push。每一個都要看：前面一個是例外，不能讓後面的跟著放行。
-  # 比對到的這一段可能跨過 $( )、反引號，裡面還有另一個真的推送；所以例外只拿掉開頭那個 git
-  # （換成 :），其餘的文字留著重新比對。比對到的位置之前不會有新的起點，從那裡接著看就好。
-  # 每一輪少一個 git，一定會結束。
-  if [ -z "$bad" ]; then
-    local lrest=$rest lm
-    while [[ $lrest =~ $LOOSE_PUSH ]]; do
-      lm=${BASH_REMATCH[0]}
-      if [[ $lm =~ $NOT_PUSH ]]; then lrest="${lm/git/:}${lrest#*"$lm"}"; continue; fi
-      bad=$lm; break
-    done
-  fi
-  # 上面的引號判斷不完全照 shell：$( )、反引號、${ } 裡又有一層引號，或 $'…' 裡跳脫的單引號，
-  # 都可能讓引號配錯，裡面的換行與 ; & | 被當成在引號外，git 與 push 就接不起來
-  # （git -c x="$(echo "a<換行>b")" push、git -c x="$(echo "a;b")" push、git -c x=$'it\'s' push）。
-  # 備用的偵測又不跨引號外的換行，<( ) 這類跨行的寫法也一樣接不起來。
-  # 所以指令有好幾行，或有這些寫法時，只要看得到 git 與 push 這兩個字，不判斷形狀，一律詢問
-  # （git stash push 這類例外在這裡也問）。只用字串比對，指令再長也不會變慢。
-  if [ -z "$bad" ] && [[ $rest =~ $LINE_GIT ]] && [[ $rest == *push* ]]; then
-    if [[ $rest == *"$NL"* ]] || [[ $rest == *'$('* ]] || [[ $rest == *'`'* ]] \
-       || [[ $rest == *'${'* ]] || [[ $rest == *"\$'"* ]]; then
-      bad=$rest
-    fi
-  fi
-  [ -n "$bad" ] || exit 0
-  if [ "$effective" = "$MAIN_BRANCH" ] \
-     || printf '%s\n' "$bad" | grep -Eq -- "[[:space:]]${MAIN_BRANCH}([[:space:];&|)]|\$)"; then
-    ask "推送 ${MAIN_BRANCH} 到遠端需要你本人確認。"
-  fi
-  ask "這條推送指令不是標準寫法（git push -u origin <功能分支>）。它可能動到遠端的 ${MAIN_BRANCH}，或改寫遠端的歷史，需要你本人確認。"
+  # 推送不在這裡判斷：遠端主分支由代管平台的規則保護（見檔頭）。其他指令到這裡都放行。
+  exit 0
 }
 
 # ------------------------------------------------------------ evidence 模式

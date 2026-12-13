@@ -52,7 +52,7 @@ argument-hint: "[start <任務說明> | finish]"
    cd <主資料夾> && d=$(command wtp cd <類型>/<名稱>) && [ -n "$d" ] && [ ! "$d" -ef . ] && cd "$d" && claude
    ```
 
-   worktree 沒有 `.env`，一律用示範資料開發。已經在 worktree 裡時不要 `git switch main`：main 已在主資料夾檢出，git 不允許。在 worktree 的對話裡，git 指令直接在自己的資料夾執行；`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、推送、開 PR，關卡一律要求使用者確認。
+   worktree 沒有 `.env`，一律用示範資料開發。已經在 worktree 裡時不要 `git switch main`：main 已在主資料夾檢出，git 不允許。在 worktree 的對話裡，git 指令直接在自己的資料夾執行；`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、開 PR，關卡一律要求使用者確認。
 
 2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。原話裡有金鑰、帳號、持倉（代號加股數、成本、損益）或其他真實資料，先換成虛構的值或「〔已刪去：持倉〕」再寫進提示與方案，並告訴使用者改了哪裡：提示會送到 Gemini，方案會提交、推到 GitHub。提示檔一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
 
@@ -162,9 +162,9 @@ argument-hint: "[start <任務說明> | finish]"
 6. **蓋章並提 MR。**
    1. 全部提交後執行 `.claude/hooks/mr-gate.sh mark`。它會檢查 MR 說明沒有留白、成果證據是在目前的程式上取得的，執行 `.claude/mr.conf` 設定的基線檢查（這個專案是 `scripts/verify-full.sh`，包含 e2e），然後為目前提交蓋章。之後只要有新提交，章就失效，需要審查新的差異後重新蓋。
    2. 向使用者提 MR。訊息開頭是一句話摘要與風險等級，接著是成果（看得到什麼、證據在哪）、需要他親自看或決定的事，最後附上 MR 說明的路徑。不要貼程式碼差異。
-   3. 若 `.claude/mr.conf` 設定了代管平台（`MR_HOST=github` 或 `MR_HOST=gitlab`），用 `git push -u origin <分支>` 推送分支，再用 `gh pr create` 或 `glab mr create` 建立 MR。推送只有這一種寫法會直接放行，其他寫法關卡都會請使用者確認。關卡把提交訊息與 MR 內文也當成指令的一部分來判斷，內文提到換資料夾或推送的字樣會多問一次；所以內文先寫進暫存檔，用 `gh pr create --body-file <檔案>`、提交訊息用 `git commit -F <檔案>`。內文使用 MR 說明，開頭放 MR 說明檔在該分支上的網址，因為截圖在那個頁面上一定能正常顯示。沒有設定代管平台時，MR 說明檔加上對話中的摘要就是 MR。PR 開出之後又有新的提交（例如加了批次、改了 MR 說明）：新的批次照階段 B 審查；再照階段 C 第 3 到 5 步重新取得證據、請 `verification-auditor` 以最終模式重新核對；然後重新蓋章、推送，最後用 `gh pr edit <編號> --body-file <檔案>`（`glab mr update <編號> --description "$(cat <檔案>)"`）照同樣的做法從 MR 說明重寫內文，PR 頁面才不會停在舊的說法。
+   3. 若 `.claude/mr.conf` 設定了代管平台（`MR_HOST=github` 或 `MR_HOST=gitlab`），用 `git push -u origin <分支>` 推送分支，再用 `gh pr create` 或 `glab mr create` 建立 MR。關卡把提交訊息與 MR 內文也當成指令的一部分來判斷，內文提到換資料夾的字樣會多問一次；所以內文先寫進暫存檔，用 `gh pr create --body-file <檔案>`、提交訊息用 `git commit -F <檔案>`。內文使用 MR 說明，開頭放 MR 說明檔在該分支上的網址，因為截圖在那個頁面上一定能正常顯示。沒有設定代管平台時，MR 說明檔加上對話中的摘要就是 MR。PR 開出之後又有新的提交（例如加了批次、改了 MR 說明）：新的批次照階段 B 審查；再照階段 C 第 3 到 5 步重新取得證據、請 `verification-auditor` 以最終模式重新核對；然後重新蓋章、推送，最後用 `gh pr edit <編號> --body-file <檔案>`（`glab mr update <編號> --description "$(cat <檔案>)"`）照同樣的做法從 MR 說明重寫內文，PR 頁面才不會停在舊的說法。
    4. 等使用者決定。代理的審查通過不等於使用者同意。
-   5. 有代管平台時，合併在平台上做。代理不在本機合併進主分支，也不推送主分支。使用者在平台的 MR 頁面按合併；或使用者明確說合併後，代理執行 `gh pr merge <編號> --merge`（`glab mr merge <編號>`），關卡會請使用者確認。主分支在平台上要設分支保護：只能經由 MR 合併，不能直接推送或強制推送。
+   5. 有代管平台時，合併在平台上做。代理不在本機合併進主分支，也不推送主分支。使用者在平台的 MR 頁面按合併；或使用者明確說合併後，代理執行 `gh pr merge <編號> --merge`（`glab mr merge <編號>`），關卡會請使用者確認。
    6. 沒有代管平台時，只有使用者明確說合併才合併。這要在主資料夾的終端機做（使用者自己，或在主資料夾啟動的對話），單獨執行 `git merge --no-ff <分支>`，關卡會請使用者確認。不要在 worktree 的對話裡 `cd <主資料夾> && git merge`。
 
 7. **合併之後。** 這個 worktree 的對話先結束，由使用者在主資料夾的終端機執行下面這行（不要在 worktree 的對話裡 `cd` 過去）。主資料夾不在 main 就整行停下；`wtp remove --with-branch` 把 worktree 與分支一起刪掉，分支還沒合併時不會刪：
@@ -183,4 +183,5 @@ argument-hint: "[start <任務說明> | finish]"
 2. 建立 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，以及一鍵基線檢查 `scripts/verify.sh` 與它的自我測試 `scripts/verify.test.sh`（守衛檢查的路徑與規則是專案特有的，參考這個專案的版本改寫，不要直接複製）。`REVIEW.md` 一定要有「檔位與審查者」的檔位表，流程與審查者都依它判。可以先讀專案文件起草，再問使用者兩個問題：「在這個專案裡，最糟的失敗長什麼樣？」「做完一個功能，你會去哪裡看它？」
 3. 準備取得成果證據的積木（例如用示範資料啟動產品的指令），登記在 `VERIFY.md`。`tests/e2e/` 至少要有一個案例，沒有案例 `scripts/e2e.sh` 會失敗。
 4. `.claude/mr.conf`：`AGY_MODEL` 必填（沒設 `consult-agy.sh` 會失敗）。主分支名稱、MR 說明位置、基線指令若與預設不同也寫在這裡。哪些路徑的改動不會讓成果證據過時（`NEUTRAL_PATHS`）也在這裡明列，寧可少列。
-5. 執行 `.claude/hooks/mr-gate.test.sh` 確認關卡正常，再執行 `scripts/verify-full.sh`。
+5. 關卡不檢查推送。有代管平台時，在平台上把主分支設成只能經由 MR 合併。
+6. 執行 `.claude/hooks/mr-gate.test.sh` 確認關卡正常，再執行 `scripts/verify-full.sh`。
