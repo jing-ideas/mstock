@@ -60,12 +60,12 @@
 
 ## 檔位與審查者
 
-每一批依它碰到的最高一層決定檔位，一批同時有不同檔位的檔案時取最高的，拿不準就往高的判。審查者同時啟動，範圍是這一批的提交。
+每一批依它碰到的最高一層決定檔位，一批同時有不同檔位的檔案時取最高的，拿不準就往高的判。審查者同時啟動，範圍是這一批的提交。審查只用 Claude，不送給 Gemini（它只在開工時另出一份方案）。
 
 | 檔位 | 什麼樣的批次 | 審查者 |
 | --- | --- | --- |
-| deep | 碰到第一層 | `code-review xhigh`（Opus）、`consult-agy.sh review`（Gemini）、`security-review`、`verification-auditor`（批次模式，含反向檢查） |
-| standard | 一般功能與修正；碰到第二層 | `code-review xhigh`（Opus）、`consult-agy.sh review`（Gemini）、`verification-auditor`（批次模式） |
+| deep | 碰到第一層 | `code-review xhigh`（Opus）、`security-review`、`verification-auditor`（批次模式，含反向檢查） |
+| standard | 一般功能與修正；碰到第二層 | `code-review xhigh`（Opus）、`verification-auditor`（批次模式） |
 | quick | 這一批的每個檔案都在下面的放行清單上，而且沒有一個在第一、二層 | `quick-reviewer`（Sonnet，唯讀） |
 
 **quick 放行清單**：只有這些，不在清單上就不是 quick。審查者要逐檔對照，「不在第一、二層」與「在清單上」兩個條件都要成立。

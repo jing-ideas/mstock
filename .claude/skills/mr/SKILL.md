@@ -34,7 +34,7 @@ argument-hint: "[start <任務說明> | finish]"
 - **主對話**（Opus）：出方案、拆批、檢查實作者交回的東西、處理審查發現、寫 MR 說明。
 - **`batch-implementer`**（Sonnet）：實作每一批，修正也交給它。
 - **審查者**依每一批的檔位決定。哪些改動是哪一檔、每一檔由誰審、什麼情況加跑 `security-review`、MR 說明的風險等級怎麼判，都以 `REVIEW.md` 的「高風險路徑」與「檔位與審查者」兩節為準，這裡不另抄。
-- `consult-agy.sh` 在 `.claude/skills/mr/`：把已提交的內容送給 Gemini（agy），請它在唯讀模式下出方案或審查。
+- `consult-agy.sh` 在 `.claude/skills/mr/`：把已提交的內容送給 Gemini（agy），請它在唯讀模式下出方案。只用在階段 A 的雙方案；審查只用 Claude，不用它的 `review`。
 - 不要自動使用 `max` 或 `ultra` 等級。不單獨跑 `simplify`，整理類的意見併在 `code-review` 裡。
 - 審查者必須是全新脈絡，不能是寫這段程式的同一段對話。
 
@@ -54,7 +54,7 @@ argument-hint: "[start <任務說明> | finish]"
 
    worktree 沒有 `.env`，一律用示範資料開發。已經在 worktree 裡時不要 `git switch main`：main 已在主資料夾檢出，git 不允許。在 worktree 的對話裡，git 指令直接在自己的資料夾執行；`cd <別處> && git commit`、`git -C <別處> commit` 這類換資料夾的提交、合併、推送、開 PR，關卡一律要求使用者確認。
 
-2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。原話裡有金鑰、帳號、持倉（代號加股數、成本、損益）或其他真實資料，先換成虛構的值或「〔已刪去：持倉〕」再寫進提示與方案，並告訴使用者改了哪裡：提示會送到 Gemini，方案會提交、推到 GitHub。提示檔（`review` 的補充說明檔也是）一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
+2. **雙方案。** 把使用者的原話加上要讀的檔案，寫成一份提示，不加自己的偏好，兩份方案才是獨立的。原話裡有金鑰、帳號、持倉（代號加股數、成本、損益）或其他真實資料，先換成虛構的值或「〔已刪去：持倉〕」再寫進提示與方案，並告訴使用者改了哪裡：提示會送到 Gemini，方案會提交、推到 GitHub。提示檔一定要放進專用資料夾，放在其他位置 `consult-agy.sh` 會拒絕。輸出檔腳本不限位置，但也放在同一個資料夾，這樣輸出與失敗時留下的 `<輸出檔>.agy-raw.*` 就不會落進版本庫。先執行一次取得資料夾的絕對路徑，之後下文的 `<prompt-dir>` 就寫這個路徑：
 
    ```bash
    .claude/skills/mr/consult-agy.sh prompt-dir
@@ -97,7 +97,6 @@ argument-hint: "[start <任務說明> | finish]"
 3. **審查。** 範圍是 `<起點>..HEAD`。審查前所有變更（含證據）都要已提交，沒有例外。起點：第一批是草稿提交（方案、MR 說明、驗收腳本初稿）之前的那個提交，草稿也要被審；之後每批是前一批最後的提交。依檔位啟動 `REVIEW.md`「檔位與審查者」一節列的審查者（含表格下面的加跑條件），能同時的就同時：
    - `code-review xhigh <範圍>`：用 Skill 工具呼叫。
    - `security-review`：用 Skill 工具呼叫。它拿 `origin/HEAD` 比對整條分支，前面批次已有結論的發現不再重提。`origin/HEAD` 不存在時它會直接報錯：有遠端就執行一次 `git remote set-head origin -a`（所有 worktree 共用，不要刪）；還沒有遠端就暫時建立 `git symbolic-ref refs/remotes/origin/HEAD refs/heads/<主分支>`，審查完用 `git symbolic-ref --delete refs/remotes/origin/HEAD` 移除。
-   - `consult-agy.sh review <起點> <prompt-dir>/<slug>-b<批號>-review.md <prompt-dir>/<slug>-b<批號>-review-notes.md`：補充說明檔（`-review-notes.md`）放這一批的方案段落，輸出檔是 `-review.md`，兩個都放進 `<prompt-dir>`（取得方式與理由見階段 A 第 2 步）。檔名一定帶 `<slug>` 與批號：資料夾是所有工作區共用的，同時送審的兩個工作區才不會讀到對方的。約 12–19 分鐘，一律用 `run_in_background`，等完成通知，不要輪詢。失敗的處理同階段 A 第 2 步。它審的是 `<起點>..HEAD`，HEAD 要停在這一批的最後一個提交，否則下一批的提交也會混進來。所以在提交下一批之前先送審；來不及的話，在臨時的 detached worktree 裡執行：`git worktree add --detach <臨時路徑> <這批最後的提交>`，到那個資料夾裡執行 `consult-agy.sh review …`，用完 `git worktree remove --force <臨時路徑>`。`<臨時路徑>` 是 wtp 放 worktree 的資料夾（`.wtp.yml` 的 `base_dir`，相對於主資料夾）底下一個新資料夾的絕對路徑，名字用 `<slug>-b<批號>-review`。
    - `verification-auditor`：用 Agent 工具啟動，進批次模式。交給它提交範圍、這一批的驗收項（方案裡這一批的段落）、MR 說明的路徑、你判的檔位，以及有沒有加跑 `security-review`（沒說它就當作沒有），其餘讓它自己讀；它只核對這一批。它會自己用檔案清單加差異內容判一次檔位（deep 時做反向檢查），回報「檔位判低」或「該加跑 `security-review`」是「重要」發現：你就補跑缺的審查者，再繼續。它的反向檢查在暫存副本裡做，回來後仍執行一次 `git status --porcelain` 確認是空的；不是空的就先看清楚多了什麼。
    - `quick-reviewer`：主分支的 `REVIEW.md` 還沒有檔位表時不能用 quick，這一批改判 deep（驗證審查員在這種情況也一律當 deep）。它沒有 Bash，要先在一次呼叫裡把兩個檔案存好，再把印出的資料夾路徑與兩個檔名交給它：
 
@@ -106,7 +105,7 @@ argument-hint: "[start <任務說明> | finish]"
      ```
 
    並行（選用，預設照順序做）：下一批與正在審查的批次不碰同一個檔案時，可以同時實作。
-   - 建一個不帶分支的臨時 worktree：`git worktree add --detach <臨時路徑> HEAD`（`<臨時路徑>` 的取法同上，名字用 `<slug>-b<批號>`）。再執行 `(cd <臨時路徑> && uv sync --frozen --quiet)` 裝好它自己的 `.venv`（這是 `.wtp.yml` 的 `post_create`，直接用 `git worktree add` 不會執行；其他專案照那裡寫的）。然後把這個絕對路徑當成工作區交給 `batch-implementer`。
+   - 建一個不帶分支的臨時 worktree：`git worktree add --detach <臨時路徑> HEAD`（`<臨時路徑>` 是 wtp 放 worktree 的資料夾（`.wtp.yml` 的 `base_dir`，相對於主資料夾）底下一個新資料夾的絕對路徑，名字用 `<slug>-b<批號>`）。再執行 `(cd <臨時路徑> && uv sync --frozen --quiet)` 裝好它自己的 `.venv`（這是 `.wtp.yml` 的 `post_create`，直接用 `git worktree add` 不會執行；其他專案照那裡寫的）。然後把這個絕對路徑當成工作區交給 `batch-implementer`。
    - 等功能分支上正在審查的那一批，審查與修正都提交完，才把臨時 worktree 的改動帶回來。在功能 worktree 執行下面這行，再比照階段 B 第 1 步：用 `git diff --cached --stat` 確認差異、重跑 `scripts/verify.sh`、對照方案、比對 `*.mutations.json` 的項目名稱，都沒問題才在功能 worktree 提交：
 
      ```bash

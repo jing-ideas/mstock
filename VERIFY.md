@@ -84,7 +84,7 @@
 
 ## 第二意見：`consult-agy.sh`
 
-`.claude/skills/mr/consult-agy.sh` 請 Gemini（agy）在唯讀模式下出方案（`plan`）或審一段提交（`review`），回覆寫成文字檔。用法與流程見 `mr` 技能。
+`.claude/skills/mr/consult-agy.sh` 請 Gemini（agy）在唯讀模式下出方案（`plan`），回覆寫成文字檔。用法與流程見 `mr` 技能。腳本還有審一段提交的 `review`，但流程已不用：審查只用 Claude。
 
 - 回覆被擋下、不完整或是空的，結果是「失敗」，不能當成「沒意見」。
 - 送出去的只有已提交的檔案與提示。提示裡不放金鑰、持倉或真實資料。
