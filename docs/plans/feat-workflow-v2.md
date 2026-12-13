@@ -268,8 +268,8 @@ AGY_MODEL="gemini-4-neon-xhigh"
 - `SKILL.md`：拿掉送 Gemini 審查的步驟；`consult-agy.sh` 只用在階段 A 的雙方案。被拿掉那一步裡定義的臨時 worktree 路徑，搬到並行一段。
 - `VERIFY.md`：`consult-agy.sh` 只登記 `plan`，註明 `review` 留著不用。
 - `consult-agy.sh` 本身、它的測試與反向檢查清單不動（改它是第一層，留待下次改這支腳本時拿掉 `review`）。
-- 第 2 輪審查後加：`SKILL.md` 的蓋章並提 MR 一步補上「PR 開出之後又有新提交，推送後用 `gh pr edit` 從 MR 說明重寫內文」。
+- 審查後加：`SKILL.md` 的蓋章並提 MR 一步補上「PR 開出之後又有新提交：新批次照階段 B 審查，重取證據、以最終模式重新核對，再蓋章、推送，最後用 `gh pr edit` 從 MR 說明重寫內文」。
 
-驗證：檔位表只拿掉了 Gemini、其他規則一字未動；`SKILL.md` 沒有送 Gemini 審查的步驟；沒有指向已刪內容的引用；各文件對「誰審查」說法一致；`scripts/verify.sh` 通過。
+驗證：檔位表只拿掉了 Gemini、其他規則一字未動；`SKILL.md` 有 PR 開出之後又有新批次時的步驟，而且包含重做最終核對；`SKILL.md` 沒有送 Gemini 審查的步驟；沒有指向已刪內容的引用；各文件對「誰審查」說法一致；`scripts/verify.sh` 通過。
 
 檔位：deep。只改說明文件，本來是第二層；但主分支的 `REVIEW.md` 還沒有檔位表，照規則每一批都當 deep。
