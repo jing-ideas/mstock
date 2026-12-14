@@ -1383,6 +1383,96 @@
           "  if hasf \"$GATED_HOST_MERGE\" && [[ $JOINED != *\"git push\"* ]]; then"
         ]
       ]
+    },
+    {
+      "name": "hook 用 symbolic-ref --short 取分支（有名叫 main 的 tag 時認不出 main）",
+      "replace": [
+        [
+          "  current=$(head_branch || true)\n",
+          "  current=$(git symbolic-ref --short -q HEAD || true)\n"
+        ]
+      ]
+    },
+    {
+      "name": "evidence 用 symbolic-ref --short 取分支（有同名的 tag 時找錯資料夾）",
+      "replace": [
+        [
+          "  branch=$(head_branch) || die \"目前不在任何分支上\"\n  [ \"$branch\" != \"$MAIN_BRANCH\" ] || die \"目前在 ${MAIN_BRANCH} 上。成果證據",
+          "  branch=$(git symbolic-ref --short -q HEAD) || die \"目前不在任何分支上\"\n  [ \"$branch\" != \"$MAIN_BRANCH\" ] || die \"目前在 ${MAIN_BRANCH} 上。成果證據"
+        ]
+      ]
+    },
+    {
+      "name": "mark 用 symbolic-ref --short 取分支（有同名的 tag 時找錯 MR 說明）",
+      "replace": [
+        [
+          "  branch=$(head_branch) || die \"目前不在任何分支上\"\n  [ \"$branch\" != \"$MAIN_BRANCH\" ] || die \"目前在 ${MAIN_BRANCH} 上。蓋章只用於",
+          "  branch=$(git symbolic-ref --short -q HEAD) || die \"目前不在任何分支上\"\n  [ \"$branch\" != \"$MAIN_BRANCH\" ] || die \"目前在 ${MAIN_BRANCH} 上。蓋章只用於"
+        ]
+      ]
+    },
+    {
+      "name": "目前分支沒有拿掉 refs/heads/ 前綴",
+      "replace": [
+        [
+          "printf '%s\\n' \"${ref#refs/heads/}\"",
+          "printf '%s\\n' \"$ref\""
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「不要直接在 main 上提交」的擋下",
+      "replace": [
+        [
+          "     && [ ! -f \"$(git rev-parse --git-dir)/MERGE_HEAD\" ]; then\n",
+          "     && [ ! -f \"$(git rev-parse --git-dir)/MERGE_HEAD\" ] && [[ $JOINED != *\"git push\"* ]]; then\n"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「沒蓋章不能提 MR」的擋下",
+      "replace": [
+        [
+          "    stamp_ok \"$current\" || deny \"分支 ${current} 尚未完成自審",
+          "    stamp_ok \"$current\" || [[ $JOINED == *\"git push\"* ]] || deny \"分支 ${current} 尚未完成自審"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「看不出要合併哪個分支」的擋下",
+      "replace": [
+        [
+          "    [ -n \"$mfound\" ] || deny \"看不出要合併哪個分支",
+          "    [ -n \"$mfound\" ] || [[ $JOINED == *\"git push\"* ]] || deny \"看不出要合併哪個分支"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「合併未蓋章的分支」的擋下",
+      "replace": [
+        [
+          "    [ -z \"$missing\" ] || deny \"分支${missing}",
+          "    [ -z \"$missing\" ] || [[ $JOINED == *\"git push\"* ]] || deny \"分支${missing}"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「進不去版本庫的根目錄」的詢問",
+      "replace": [
+        [
+          "      [ -n \"$gated\" ] || exit 0\n      ask \"進不去版本庫的根目錄",
+          "      [ -n \"$gated\" ] && [[ $JOINED != *\"git push\"* ]] || exit 0\n      ask \"進不去版本庫的根目錄"
+        ]
+      ]
+    },
+    {
+      "name": "推送遮住「找不到 jq」的詢問",
+      "replace": [
+        [
+          "    ask \"找不到 jq，",
+          "    [[ $input == *\"git push\"* ]] && exit 0\n    ask \"找不到 jq，"
+        ]
+      ]
     }
   ]
 }

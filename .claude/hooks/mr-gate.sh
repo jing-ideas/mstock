@@ -62,6 +62,14 @@ NEUTRAL_PATHS=""                   # 取得證據之後仍可改動、不會讓�
 say()  { printf '%s\n' "$*" >&2; }
 die()  { say "MR 關卡：$*"; exit 1; }
 slug() { printf '%s' "$1" | tr '/' '-'; }
+# 目前的分支名；不在分支上時回傳失敗。不用 git symbolic-ref --short：有和分支同名的 tag 時
+# （例如名叫 main 的 tag），它為了避開歧義會印出 heads/main，關卡就認不出自己在 main 上。
+# 改用完整的名字，只拿掉 refs/heads/ 前綴。
+head_branch() {
+  local ref
+  ref=$(git symbolic-ref -q HEAD) || return 1
+  case "$ref" in refs/heads/*) printf '%s\n' "${ref#refs/heads/}" ;; *) return 1 ;; esac
+}
 
 # enter_repo <資料夾> [<設定檔來源>]：進入資料夾所屬版本庫的根目錄，並載入 .claude/mr.conf。
 # 設定檔是會被 source 執行的，只能從信任的版本庫載入：省略第二個參數時從進入的版本庫載入，
@@ -309,7 +317,7 @@ hook() {
 
   # 判斷指令實際作用在哪個分支。同一行先切換分支再操作時，以切換後的分支為準。
   local current effective
-  current=$(git symbolic-ref --short -q HEAD || true)
+  current=$(head_branch || true)
   effective=$current
   if has "${G}(checkout[[:space:]]+-[bB]|switch[[:space:]]+-[cC])[[:space:]]"; then
     effective="(新分支)"
@@ -413,7 +421,7 @@ hook() {
 evidence() {
   enter_repo "$PWD" || die "這裡不是 git 版本庫"
   local branch dir script stage rc=0 leftover ignored tree top=$PWD
-  branch=$(git symbolic-ref --short -q HEAD) || die "目前不在任何分支上"
+  branch=$(head_branch) || die "目前不在任何分支上"
   [ "$branch" != "$MAIN_BRANCH" ] || die "目前在 ${MAIN_BRANCH} 上。成果證據只用於功能分支。"
   dir=$(evidence_dir "$branch"); script="${dir}/${ACCEPT_SCRIPT}"
   [ -f "$script" ] || die "找不到驗收腳本：${script}。它要接受一個輸出目錄作為參數，用示範資料啟動真正的產品，把截圖或實際輸出存進去。"
@@ -513,7 +521,7 @@ EOF
 mark() {
   enter_repo "$PWD" || die "這裡不是 git 版本庫"
   local branch doc unfilled h
-  branch=$(git symbolic-ref --short -q HEAD) || die "目前不在任何分支上"
+  branch=$(head_branch) || die "目前不在任何分支上"
   [ "$branch" != "$MAIN_BRANCH" ] || die "目前在 ${MAIN_BRANCH} 上。蓋章只用於功能分支。"
   [ -z "$(git status --porcelain)" ] || die "還有未提交的變更。章是蓋在提交上的，請先全部提交。"
 
@@ -550,7 +558,7 @@ mark() {
 status() {
   enter_repo "$PWD" || die "這裡不是 git 版本庫"
   local branch
-  branch=$(git symbolic-ref --short -q HEAD || echo "(不在分支上)")
+  branch=$(head_branch || echo "(不在分支上)")
   printf '分支：%s\n目前提交：%s\n' "$branch" "$(git rev-parse --short HEAD 2>/dev/null || echo 無)"
   if stamp_ok "$branch"; then
     printf '蓋章狀態：已蓋章，與目前提交一致\n'

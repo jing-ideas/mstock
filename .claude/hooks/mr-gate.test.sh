@@ -183,6 +183,10 @@ expect ask   "GIT_DIR 在前面的提交，不是標準寫法，要問"         
 expect ask   "git --git-dir 的提交，不是標準寫法，要問"        'git --git-dir .git commit -m "x"' "換了資料夾或版本庫"
 expect deny  "接在其他指令後面也擋"                            'git add -A && git commit -m "x"' "不要直接在 main 上提交"
 expect deny  "接在推送後面的提交也擋，推送遮不住別的規則"      'git push origin feat/y && git commit -m "x"' "不要直接在 main 上提交"
+# 有和分支同名的 tag 時（git symbolic-ref --short 會印出 heads/main），照樣認得是在 main 上。
+git tag main HEAD
+expect deny  "有名叫 main 的 tag 時，在 main 上提交照樣擋下"    'git commit -m "x"' "不要直接在 main 上提交"
+git tag -d main >/dev/null
 expect deny  "子指令後面緊接分號也擋"                          'git commit;echo done' "不要直接在 main 上提交"
 expect deny  "包在括號裡也擋"                                  '(git commit -m "x")' "不要直接在 main 上提交"
 expect deny  "git 與 commit 之間是跳脫的換行也擋"              "git \\${NL}commit -m x" "不要直接在 main 上提交"
@@ -297,6 +301,7 @@ rm -rf "$nested"
 # 專案資料夾是裸版本庫（沒有工作目錄，找不到根目錄）：進不去，關卡要判斷的指令問使用者。
 bare="$tmp/bare.git"; git init -q --bare "$bare"
 expect_at ask   "$bare" "$bare" "專案是裸版本庫，找不到根目錄，要使用者確認" 'git commit -m x' "進不去版本庫的根目錄"
+expect_at ask   "$bare" "$bare" "專案是裸版本庫，推送後面接提交，推送遮不住詢問" 'git push origin feat/x && git commit -m x' "進不去版本庫的根目錄"
 expect_at allow "$bare" "$bare" "專案是裸版本庫，不是關卡要判斷的指令照放行" 'git status'
 expect_same "指令在別的版本庫時，專案以外的設定檔都沒有被執行（沒有留下記號檔）" "$([ -e "$marker" ] && echo 有 || echo 沒有)" 沒有
 # 路徑經過符號連結時，仍認得 cwd 屬於同一個專案。
@@ -353,6 +358,7 @@ gate_path=$nojq_bin
 nj="找不到 jq"
 expect_at ask   "" "$repo" "沒有 jq，輸入提到 git 的一律要使用者確認" 'git status' "$nj"
 expect_at ask   "" "$repo" "沒有 jq，在 main 上提交也不是放行" 'git commit -m x' "$nj"
+expect_at ask   "" "$repo" "沒有 jq，推送後面接提交，推送遮不住詢問" 'git push origin feat/x && git commit -m x' "$nj"
 expect_at ask   "" "$repo" "沒有 jq，輸入提到 gh 的一律要使用者確認" 'gh pr create --fill' "$nj"
 expect_at ask   "" "$repo" "沒有 jq，輸入提到 glab 的一律要使用者確認" 'glab mr create' "$nj"
 expect_at ask   "" "$repo" "沒有 jq，連不是 git 的指令也要使用者確認" 'ls -la' "$nj"
@@ -647,6 +653,10 @@ mkdir -p docs/mr/feat-x/sub; echo "手放的" > docs/mr/feat-x/sub/accept.sh
 expect_evidence fail "手放在子資料夾裡、與驗收腳本同名的檔案，也不記錄證據" "不是這次驗收腳本產生的"
 rm -rf docs/mr/feat-x/sub
 
+# 有和分支同名的 tag 時（git symbolic-ref --short 會印出 heads/feat/x），照樣認得分支。
+git tag feat/x HEAD
+expect_evidence ok "有和分支同名的 tag 時，照樣可以取得證據"
+git tag -d feat/x >/dev/null
 expect_evidence ok "條件齊全時可以取得證據"
 expect_same "取得證據後，證據檔的內容是驗收腳本這次產出的" "$(cat docs/mr/feat-x/home.png)" "首頁截圖"
 commit "取得證據"
@@ -740,6 +750,10 @@ expect_mark fail "改寫提交時夾帶了程式變更，不能蓋章" "又改�
 expect_evidence ok "提交被改寫之後重新取得證據"
 
 # --- 蓋章後
+git tag feat/x HEAD
+expect_mark ok "有和分支同名的 tag 時，照樣可以蓋章"
+expect allow "有和分支同名的 tag 時，已蓋章照樣可以提 MR"       'gh pr create --fill'
+git tag -d feat/x >/dev/null
 expect_mark ok "條件齊全時可以蓋章"
 expect allow "已蓋章可以提 MR"                                 'gh pr create --fill'
 expect allow "已蓋章可以用 gh pr new 提 MR"                    'gh pr new --fill'
@@ -752,6 +766,7 @@ expect ask   "已蓋章的分支合併進 main，要使用者確認"           '
 expect ask   "合併訊息裡的文字不影響判斷"                      'git merge --no-ff -m "merge main things" feat/x' "合併到 main 需要你本人確認"
 expect ask   "推送後面接合併已蓋章的分支，推送遮不住合併的詢問" 'git push origin feat/x && git merge --no-ff feat/x' "合併到 main 需要你本人確認"
 expect deny  "看不出合併對象時擋下"                            'git merge --no-ff "$BRANCH"' "看不出要合併哪個分支"
+expect deny  "推送後面接看不出對象的合併，推送遮不住擋下"      'git push origin feat/x && git merge --no-ff "$BRANCH"' "看不出要合併哪個分支"
 expect allow "人在 main 上，推送 main，放行（遠端由代管平台的規則保護）" 'git push origin main'
 expect allow "人在 main 上，不帶參數的推送，放行"              'git push'
 expect allow "人在 main 上，推送功能分支，放行"                'git push -u origin feat/x'
@@ -765,6 +780,7 @@ echo d > d.txt; commit "蓋章後的新提交"
 expect deny  "蓋章後有新提交，不能提 MR"                       'gh pr create --fill' "尚未完成自審"
 git switch -q main
 expect deny  "蓋章後有新提交，不能合併"                        'git merge --no-ff feat/x' "尚未完成自審"
+expect deny  "推送後面接合併未蓋章的分支，推送遮不住擋下"      'git push origin feat/x && git merge --no-ff feat/x' "尚未完成自審"
 
 # --- 真的合併時：合併提交可以落在 main
 git switch -q feat/x && bash "$gate" evidence >/dev/null 2>&1 && bash "$gate" mark >/dev/null 2>&1

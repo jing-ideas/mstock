@@ -94,7 +94,7 @@ argument-hint: "[start <任務說明> | finish]"
 
 2. **成果證據。** 這一批有看得見的變化，就擴充驗收腳本，執行 `.claude/hooks/mr-gate.sh evidence`，用 Read 打開每張截圖與輸出，確認畫面與驗收標準對得上，再把證據提交。收尾時會重新取得一次。
 
-3. **審查。** 範圍是 `<起點>..HEAD`。審查前所有變更（含證據）都要已提交，沒有例外。起點：第一批是草稿提交（方案、MR 說明、驗收腳本初稿）之前的那個提交，草稿也要被審；之後每批是前一批最後的提交。依檔位啟動 `REVIEW.md`「檔位與審查者」一節列的審查者（含表格下面的加跑條件），能同時的就同時：
+3. **審查。** 範圍是 `<起點>..HEAD`。審查前所有變更（含證據）都要已提交，沒有例外。起點：第一批是草稿提交（方案、MR 說明、驗收腳本初稿）之前的那個提交，草稿也要被審；之後每批是前一批最後的提交。依檔位啟動 `REVIEW.md`「檔位與審查者」一節列的審查者（含表格下面的加跑條件），能同時的就同時。啟動之前先執行 `git tag -l main 'origin/*' 'refs/*'`：有任何輸出就停下來告訴使用者，不要審查。同名的 tag 會頂替主分支，`security-review` 拿來比對的 `origin/HEAD` 是內建的短名字，會被名叫 `origin/HEAD` 的 tag 縮小範圍：
    - `code-review xhigh <範圍>`：用 Skill 工具呼叫。
    - `security-review`：用 Skill 工具呼叫。它拿 `origin/HEAD` 比對整條分支，前面批次已有結論的發現不再重提。`origin/HEAD` 不存在時它會直接報錯：有遠端就執行一次 `git remote set-head origin -a`（所有 worktree 共用，不要刪）；還沒有遠端就暫時建立 `git symbolic-ref refs/remotes/origin/HEAD refs/heads/<主分支>`，審查完用 `git symbolic-ref --delete refs/remotes/origin/HEAD` 移除。
    - `verification-auditor`：用 Agent 工具啟動，進批次模式。交給它提交範圍、這一批的驗收項（方案裡這一批的段落）、MR 說明的路徑、你判的檔位，以及有沒有加跑 `security-review`（沒說它就當作沒有），其餘讓它自己讀；它只核對這一批。它會自己用檔案清單加差異內容判一次檔位（deep 時做反向檢查），回報「檔位判低」或「該加跑 `security-review`」是「重要」發現：你就補跑缺的審查者，再繼續。它的反向檢查在暫存副本裡做，回來後仍執行一次 `git status --porcelain` 確認是空的；不是空的就先看清楚多了什麼。

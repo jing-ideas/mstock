@@ -47,7 +47,7 @@
 - 把 `verify.sh` 接上 GitHub 的自動檢查（GitHub Actions）。兩個前提：使用者要先執行一次 `gh auth refresh -h github.com -s workflow`，因為目前的登入權限不能推送自動檢查的設定檔；`verify.sh` 與機制的測試只在 macOS 上跑過，要先確認在 Linux 上跑得過。
 - 接上真實資料的 MR：日線圖在開盤價等於收盤價的日子，成交量的顏色可能和 K 線不同（K 線由 Plotly 決定，遇到這種日子會看前一天；成交量一律算成上漲）。做法是 K 線與成交量用同一份「漲或跌」的判斷，例如把上漲與下跌的 K 線分成兩組各自上色。看板雛形的 MR 程式審查提出。
 - 設定檔的 MR：看板目前靠環境變數 `STOCKWATCH_SOURCE=demo` 知道要讀示範資料。有了設定檔與資料庫之後，改成讓這個變數帶看板一定需要的東西（例如資料庫的位置），示範模式就是一個示範用的資料庫。看板雛形的 MR 品質審查提出。
-- 第一次改動既有看板頁面的 MR：建立從 `main` 取得改動前畫面的做法（例如在 `git worktree` 裡用 `demo-dashboard.sh` 拍同一頁）。看板雛形的 MR 沒有既有頁面可以對照，所以延到這裡。
+- 第一次改動既有看板頁面的 MR：建立從主分支（`refs/remotes/origin/main`）取得改動前畫面的做法（例如在 `git worktree` 裡用 `demo-dashboard.sh` 拍同一頁）。看板雛形的 MR 沒有既有頁面可以對照，所以延到這裡。
 - 驗收腳本裡「演練關卡」的部分（固定作者與日期的示範版本庫、問關卡一條指令、蓋章的步驟、`must_be` 與 `must_contain`）已經在兩個 MR 的驗收腳本裡各寫一份。下一個要演練關卡的 MR，把它做成用 source 載入的積木並登記到 `VERIFY.md`。接上 GitHub 的 MR 品質審查提出。
 - 關卡已知、還沒修的寫法（與推送無關，舊版就有；批次 7 一度連同重做關卡的待辦刪掉，程式審查指出後補回）。下次改關卡時一起處理：
   - 判斷「同一行切到哪個分支」只認 `git switch main` 後面緊接空白或 `;&|`：`git switch -q main && git commit`、`(git switch main) && git commit` 不算切到 main；指令裡任何位置的 `switch -c`、`checkout -b` 都讓整條被當成在新分支上，不看先後；`git rebase <分支> main` 會先切到 main 再改寫它。
@@ -56,7 +56,7 @@
   - main 上的 `git reset -q --hard`、`--keep`、`--merge`、`--soft`，以及不帶選項的 `git reset HEAD~1` 不詢問（只認緊接的 `reset --hard`）。
   - 引號拆開的 git（`"git" commit`）在 main 上放行；`$( )`、反引號、`${ }` 裡又有一層引號時，引號會配錯，在 main 上用這種寫法提交會放行（例如 `git -c x="$(echo "a;b")" commit`）。
   - PR 開出之後，推送功能分支與 `gh pr edit` 不需要章；批次 7 拿掉推送檢查之後，強制推送或推錯功能分支也不會問。合併仍要使用者在 GitHub 上按。
-  - 本機的 tag：在任何一個工作區建一個名叫 main 的 tag（工作區共用 refs），主資料夾的 `wtp add -b … main` 會因為名字有歧義而失敗、不會開工（git 2.56.1 實測；較舊的 git 可能改用 tag）。關卡不檢查 `git tag`，舊版也一樣。批次 7 的審查發現遠端 tag 的同一類問題，已把流程裡指主分支的地方都改成完整的名字。
+  - 本機的 tag：關卡不檢查 `git tag` 與推送 tag，舊版也一樣。名叫 `main`、`origin/main`、`origin/HEAD` 的 tag 會頂替主分支的短名字；任何沒加 `--no-tags` 的 fetch（手動、編輯器自動 fetch）都可能把遠端的 tag 帶進本機，所有工作區共用。批次 7 的處理：流程裡指主分支的指令都寫完整的名字；啟動審查者之前先查有沒有這類 tag，有就停下（內建的 `security-review` 用短名字 `origin/HEAD`，改不了）；關卡判斷目前分支改用完整的名字，不受同名 tag 影響。仍然留著的：開工指令的 `wtp add -b … main` 遇到名叫 main 的 tag 會因為名字有歧義而失敗、不會開工（git 2.56.1 實測），要先刪掉那個 tag；沒有測試檢查文件裡的指令都寫了完整的名字。
 - 有 `jq` 但 `jq` 執行失敗（例如函式庫壞掉）時，關卡讀不到指令，安靜放行。沒有 `jq` 的情況已在工作流 v2 改成一律詢問。建立機制時就有。
 - 審查機制的自我測試已在工作流 v2 的 MR 改成蓋章時由 `scripts/verify-full.sh` 執行；反向檢查清單（`*.mutations.json`）仍然不會自動跑，靠 `VERIFY.md` 的配方與驗證審查員。若改到機制卻忘了跑清單的情況出現，就讓關卡在差異碰到機制路徑時強制執行。
 - 工作流 v2 的 MR 留下的已知限制：
