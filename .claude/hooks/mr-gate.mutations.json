@@ -1473,6 +1473,33 @@
           "    [[ $input == *\"git push\"* ]] && exit 0\n    ask \"找不到 jq，"
         ]
       ]
+    },
+    {
+      "name": "提 MR 時用分支名找章（同名的 tag 指向蓋章的提交時放行）",
+      "replace": [
+        [
+          "    stamp_ok \"$current\" \"refs/heads/$current\" || deny",
+          "    stamp_ok \"$current\" || deny"
+        ]
+      ]
+    },
+    {
+      "name": "status 用分支名找章（同名的 tag 指向蓋章的提交時說已蓋章）",
+      "replace": [
+        [
+          "  if stamp_ok \"$branch\" \"refs/heads/$branch\"; then",
+          "  if stamp_ok \"$branch\"; then"
+        ]
+      ]
+    },
+    {
+      "name": "stamp_ok 不理會指定的參照",
+      "replace": [
+        [
+          "tip=$(git rev-parse --verify -q \"${2:-$1}^{commit}\" 2>/dev/null)",
+          "tip=$(git rev-parse --verify -q \"$1^{commit}\" 2>/dev/null)"
+        ]
+      ]
     }
   ]
 }

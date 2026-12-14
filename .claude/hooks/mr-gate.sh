@@ -150,9 +150,13 @@ evidence_files() { git -c core.quotePath=false ls-files --cached --others --excl
 dirty_outside_docs() { git status --porcelain --untracked-files=all -- . ":(exclude)${MR_DOC_DIR}"; }
 
 # 章存在，而且等於該分支最新的提交，才算通過。
+# stamp_ok <分支名> [<要解析的參照>]：參照指的提交就是蓋章時的提交。參照預設是分支名本身。
+# 目前分支要傳完整的名字 refs/heads/<分支>：只寫分支名時 git 先找 tag，和分支同名的 tag
+# 會頂替分支，指向蓋章的那個提交時，之後沒蓋章的提交就被放行。合併的參數照使用者寫的名字解析，
+# 和 git merge 實際合併的對象一致。
 stamp_ok() {
   local tip stamp
-  tip=$(git rev-parse --verify -q "$1^{commit}" 2>/dev/null) || return 1
+  tip=$(git rev-parse --verify -q "${2:-$1}^{commit}" 2>/dev/null) || return 1
   stamp=$(cat "$(stamp_file "$1")" 2>/dev/null) || return 1
   [ "$tip" = "$stamp" ]
 }
@@ -338,7 +342,7 @@ hook() {
   # 規則 2a：提 MR 之前，目前分支必須已蓋章。只認得「gh pr create」（glab 是 glab mr create；new 是 create 的別名）這個標準寫法；
   # 其他寫法交給後面的詢問，不能當成已經判斷過。
   if has "${S}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+(create|new)${ENDW}"; then
-    stamp_ok "$current" || deny "分支 ${current} 尚未完成自審，或自審之後又有新提交。請先執行 mr 技能的收尾流程，最後用 .claude/hooks/mr-gate.sh mark 蓋章。"
+    stamp_ok "$current" "refs/heads/$current" || deny "分支 ${current} 尚未完成自審，或自審之後又有新提交。請先執行 mr 技能的收尾流程，最後用 .claude/hooks/mr-gate.sh mark 蓋章。"
   fi
 
   # 規則 2b：合併進主分支。這裡只做 deny；通過之後的詢問留到下面。
@@ -560,7 +564,7 @@ status() {
   local branch
   branch=$(head_branch || echo "(不在分支上)")
   printf '分支：%s\n目前提交：%s\n' "$branch" "$(git rev-parse --short HEAD 2>/dev/null || echo 無)"
-  if stamp_ok "$branch"; then
+  if stamp_ok "$branch" "refs/heads/$branch"; then
     printf '蓋章狀態：已蓋章，與目前提交一致\n'
   elif [ -f "$(stamp_file "$branch")" ]; then
     printf '蓋章狀態：章已過期（蓋章之後有新提交）\n'

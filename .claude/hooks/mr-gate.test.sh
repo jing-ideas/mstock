@@ -778,6 +778,12 @@ expect ask   "在代管平台上合併要使用者確認"                    'gh
 git switch -q feat/x
 echo d > d.txt; commit "蓋章後的新提交"
 expect deny  "蓋章後有新提交，不能提 MR"                       'gh pr create --fill' "尚未完成自審"
+# 有和分支同名、指向蓋章那個提交的 tag 時：章要對照分支最新的提交，不是 tag 指的提交。
+git tag feat/x HEAD~1
+expect deny  "有和分支同名、指向蓋章提交的 tag 時，蓋章後的新提交照樣不能提 MR" 'gh pr create --fill' "尚未完成自審"
+expect_same "有和分支同名、指向蓋章提交的 tag 時，status 照樣說章已過期" \
+  "$(bash "$gate" status 2>/dev/null | grep '^蓋章狀態')" "蓋章狀態：章已過期（蓋章之後有新提交）"
+git tag -d feat/x >/dev/null
 git switch -q main
 expect deny  "蓋章後有新提交，不能合併"                        'git merge --no-ff feat/x' "尚未完成自審"
 expect deny  "推送後面接合併未蓋章的分支，推送遮不住擋下"      'git push origin feat/x && git merge --no-ff feat/x' "尚未完成自審"

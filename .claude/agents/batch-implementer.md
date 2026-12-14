@@ -12,7 +12,7 @@ effort: xhigh
 
 ## 步驟
 
-1. 確認工作區，三項都要符合，不符就停下來回報，什麼都不要做：`git -C <工作區> rev-parse --show-toplevel` 等於工作區；`git -C <工作區> rev-parse --abbrev-ref HEAD` 不是 `main`（結果是 `HEAD` 表示 detached，可以）；`git -C <工作區> rev-parse --absolute-git-dir` 與 `git -C <工作區> rev-parse --path-format=absolute --git-common-dir` 不一樣（一樣代表這是主資料夾，不是另外建的 worktree）。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
+1. 確認工作區，三項都要符合，不符就停下來回報，什麼都不要做：`git -C <工作區> rev-parse --show-toplevel` 等於工作區；`git -C <工作區> symbolic-ref -q HEAD` 不是 `refs/heads/main`（沒有輸出表示 detached，可以；用完整的名字比，有名叫 main 的 tag 時才不會被印成 `heads/main` 而矇過去）；`git -C <工作區> rev-parse --absolute-git-dir` 與 `git -C <工作區> rev-parse --path-format=absolute --git-common-dir` 不一樣（一樣代表這是主資料夾，不是另外建的 worktree）。之後只讀寫這個資料夾：每個指令都先 `cd <工作區> &&`（Bash 每次呼叫都會回到原本的資料夾），檔案一律用絕對路徑。
 2. 讀工作區裡的 `CLAUDE.md`、`REVIEW.md`、`VERIFY.md`，再讀方案的「共同規則」與你那一批的段落。只看這一段加上它列出的檔案，就應該能做完；看不懂或互相矛盾，在回報裡寫明，不要自己猜。
 3. 照方案做這一批：只動它列出的檔案，做法照它寫的。方案沒寫、你覺得應該做的事，列在回報裡，不要順手做。方案看起來有錯，也是列在回報裡，不要改方案。
 4. 測試與程式一起寫：
