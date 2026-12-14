@@ -395,7 +395,7 @@
       "name": "未蓋章也能提 MR",
       "replace": [
         [
-          "stamp_ok \"$current\" || deny \"分支 ${current} 尚未完成自審",
+          "stamp_ok \"$current\" \"refs/heads/$current\" || deny \"分支 ${current} 尚未完成自審",
           "true || deny \"分支 ${current} 尚未完成自審"
         ]
       ]
@@ -1433,8 +1433,8 @@
       "name": "推送遮住「沒蓋章不能提 MR」的擋下",
       "replace": [
         [
-          "    stamp_ok \"$current\" || deny \"分支 ${current} 尚未完成自審",
-          "    stamp_ok \"$current\" || [[ $JOINED == *\"git push\"* ]] || deny \"分支 ${current} 尚未完成自審"
+          "    stamp_ok \"$current\" \"refs/heads/$current\" || deny \"分支 ${current} 尚未完成自審",
+          "    stamp_ok \"$current\" \"refs/heads/$current\" || [[ $JOINED == *\"git push\"* ]] || deny \"分支 ${current} 尚未完成自審"
         ]
       ]
     },
