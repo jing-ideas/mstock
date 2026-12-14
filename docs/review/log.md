@@ -50,8 +50,9 @@
 - 第一次改動既有看板頁面的 MR：建立從主分支（`refs/remotes/origin/main`）取得改動前畫面的做法（例如在 `git worktree` 裡用 `demo-dashboard.sh` 拍同一頁）。看板雛形的 MR 沒有既有頁面可以對照，所以延到這裡。
 - 驗收腳本裡「演練關卡」的部分（固定作者與日期的示範版本庫、問關卡一條指令、蓋章的步驟、`must_be` 與 `must_contain`）已經在兩個 MR 的驗收腳本裡各寫一份。下一個要演練關卡的 MR，把它做成用 source 載入的積木並登記到 `VERIFY.md`。接上 GitHub 的 MR 品質審查提出。
 - 關卡已知、還沒修的寫法（與推送無關，舊版就有；批次 7 一度連同重做關卡的待辦刪掉，程式審查指出後補回）。下次改關卡時一起處理：
-  - 判斷「同一行切到哪個分支」只認 `git switch main` 後面緊接空白或 `;&|`：`git switch -q main && git commit`、`(git switch main) && git commit` 不算切到 main；指令裡任何位置的 `switch -c`、`checkout -b` 都讓整條被當成在新分支上，不看先後；`git rebase <分支> main` 會先切到 main 再改寫它。
-  - 同一行先 `git switch <未蓋章分支>` 再 `gh pr create`，章仍照切換前的分支檢查。
+  - 判斷「同一行切到哪個分支」只認 `git switch main` 後面緊接空白或 `;&|`：`git switch -q main && git commit`、`(git switch main) && git commit` 不算切到 main，合併與改寫歷史也一樣（`git switch --discard-changes main && git merge --no-ff <未蓋章分支>`、`git switch -f main && git reset --hard HEAD~1` 都放行，批次 7 的程式審查實測）；修法方向：同一行有任何認不得的 switch 或 checkout 就問；指令裡任何位置的 `switch -c`、`checkout -b` 都讓整條被當成在新分支上，不看先後；`git rebase <分支> main` 會先切到 main 再改寫它。
+  - 同一行先 `git switch <未蓋章分支>` 再 `gh pr create`，章仍照切換前的分支檢查。同一行先提交或 `git reset` 再 `gh pr create` 也一樣：章是在指令執行之前對照的，`git commit -m z && git push -u origin feat/x && gh pr create --fill` 會帶著沒蓋章的提交開 PR（批次 7 的程式審查實測）。修法方向：`gh pr create` 前面同一行還有別的會改動分支的指令就問。
+  - 合併的參數有同名的 tag 時，git 合併的是 tag：tag 指向蓋過章的舊提交、分支已有新提交時，關卡照 tag 判斷為已蓋章，詢問訊息說分支「已通過自審」，實際合併進去的只有 tag 指的舊提交，分支的新提交沒有進去。進去的都審過，但訊息會誤導；反過來 tag 指向沒蓋章的提交時會擋下（批次 7 補了測試）。修法方向：合併的參數名字有歧義就擋下。
   - 一條指令裡有兩個 `git merge`（同一行或分在幾行）時只檢查其中一個的參數：未蓋章的分支被帶進詢問，詢問訊息只列出已蓋章的分支。
   - main 上的 `git reset -q --hard`、`--keep`、`--merge`、`--soft`，以及不帶選項的 `git reset HEAD~1` 不詢問（只認緊接的 `reset --hard`）。
   - 引號拆開的 git（`"git" commit`）在 main 上放行；`$( )`、反引號、`${ }` 裡又有一層引號時，引號會配錯，在 main 上用這種寫法提交會放行（例如 `git -c x="$(echo "a;b")" commit`）。

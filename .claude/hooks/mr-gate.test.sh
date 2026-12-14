@@ -792,6 +792,11 @@ expect deny  "推送後面接合併未蓋章的分支，推送遮不住擋下"  
 git switch -q feat/x && bash "$gate" evidence >/dev/null 2>&1 && bash "$gate" mark >/dev/null 2>&1
 git switch -q main
 expect ask   "重新取得證據並蓋章之後，又可以合併"              'git merge --no-ff feat/x' "合併到 main 需要你本人確認"
+# 合併的參數照使用者寫的名字找章，和 git merge 實際合併的對象一致：和分支同名的 tag 指向沒蓋章的提交時，
+# git 合併的是 tag，所以要擋下（分支本身已蓋章也一樣）。
+git tag feat/x "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 未審查)"
+expect deny  "和分支同名的 tag 指向沒蓋章的提交時，合併照樣擋下" 'git merge --no-ff feat/x' "尚未完成自審"
+git tag -d feat/x >/dev/null
 git merge -q --no-ff --no-commit feat/x 2>/dev/null
 expect allow "合併進行中，完成合併的提交放行"                  'git commit -m "merge feat/x"'
 

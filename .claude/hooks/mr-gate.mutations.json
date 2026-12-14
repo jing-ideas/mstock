@@ -1500,6 +1500,15 @@
           "tip=$(git rev-parse --verify -q \"$1^{commit}\" 2>/dev/null)"
         ]
       ]
+    },
+    {
+      "name": "合併時用完整的分支名找章（和分支同名的 tag 指向沒蓋章的提交時放行）",
+      "replace": [
+        [
+          "        stamp_ok \"$tok\" || missing=\"$missing $tok\"",
+          "        stamp_ok \"$tok\" \"refs/heads/$tok\" || missing=\"$missing $tok\""
+        ]
+      ]
     }
   ]
 }
