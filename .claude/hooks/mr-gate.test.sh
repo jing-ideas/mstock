@@ -797,6 +797,9 @@ expect ask   "重新取得證據並蓋章之後，又可以合併"              
 git tag feat/x "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 未審查)"
 expect deny  "和分支同名的 tag 指向沒蓋章的提交時，合併照樣擋下" 'git merge --no-ff feat/x' "尚未完成自審"
 git tag -d feat/x >/dev/null
+# 合併的參數不只認分支：已蓋章的分支加上沒蓋章的提交（SHA）一起合併，也要擋下。
+unreviewed=$(git commit-tree 'HEAD^{tree}' -p HEAD -m 未審查)
+expect deny  "已蓋章的分支加上沒蓋章的提交一起合併，擋下"     "git merge --no-ff feat/x $unreviewed" "尚未完成自審"
 git merge -q --no-ff --no-commit feat/x 2>/dev/null
 expect allow "合併進行中，完成合併的提交放行"                  'git commit -m "merge feat/x"'
 

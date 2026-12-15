@@ -277,7 +277,7 @@ AGY_MODEL="gemini-4-neon-xhigh"
 
 ### 批次 7：拿掉本機關卡的推送檢查（開 PR 之後加的）
 
-背景：使用者 2026-12-13 把庫改成公開。main 的規則（GitHub ruleset）照使用者同意改成：禁止刪除、禁止強制推送、合併前必須經過 PR，沒有任何人能略過（`gh api repos/jing-ideas/mstock/rulesets/28822324`）。直接推送與強制推送 main 由 GitHub 擋下。本機關卡的推送檢查當初是因為 GitHub 沒有保護才做的，使用者要求「把所有相關的分支保護的都刪了，保持工作流簡潔」，選了把它一起拿掉。
+背景：使用者 2026-12-13 把庫改成公開。main 的規則（GitHub ruleset）照使用者同意改成：禁止刪除、禁止強制推送、合併前必須經過 PR，不設可以略過的名單（`gh api repos/jing-ideas/mstock/rulesets/28822324`；有管理權限的帳號仍能改掉或刪掉規則）。直接推送與強制推送 main 由 GitHub 擋下。本機關卡的推送檢查當初是因為 GitHub 沒有保護才做的，使用者要求「把所有相關的分支保護的都刪了，保持工作流簡潔」，選了把它一起拿掉。
 
 修改（交給實作者）：
 
@@ -295,3 +295,13 @@ AGY_MODEL="gemini-4-neon-xhigh"
 驗證：`bash .claude/hooks/mr-gate.test.sh` 全過；`python3 .claude/skills/mr/mutate.py .claude/hooks/mr-gate.mutations.json` 全部抓到；`scripts/verify.sh` 通過。主對話另外用拿掉前後的關卡比對一組不是推送的指令（提交、合併、開 MR、合併 MR、換資料夾、別的版本庫），結果要相同。
 
 檔位：deep（第一層：關卡、測試、反向檢查清單、驗收腳本）。
+
+#### 審查後的修正（3 輪，以及之後 Opus 的兩次檢查與最終核對）
+
+範圍比原本寫的大，細節與每一項發現在 MR 說明第 8 節批次 7（7-1～7-34、F-13～F-17）：
+
+- **同名的 tag 會頂替主分支的短名字**（GitHub 的規則不管 tag）：流程裡指主分支的指令都改寫完整的名字（`CLAUDE.md`、`SKILL.md`、`VERIFY.md`、`verification-auditor.md`、`quick-reviewer.md`：拉取用 `refs/heads/main`，比較與讀規則用 `refs/remotes/origin/main`），收尾的 fetch 加 `--no-tags`。啟動審查者之前先確認 `origin/HEAD`、`origin/main`、`main` 解析成預期的完整名字（內建的 `security-review` 用短名字 `origin/HEAD`）。審查範圍的起點寫完整的 SHA，只有短的 SHA 時換成完整的那一步多了警告就停下。
+- **關卡判斷目前分支**：新增 `head_branch`，用完整的名字，只拿掉 `refs/heads/` 前綴（`git symbolic-ref --short` 在有同名 tag 時會印 `heads/main`）；hook、`evidence`、`mark`、`status` 都改用它。替目前分支找章時解析 `refs/heads/<分支>`；合併的參數照使用者寫的名字找章，和 `git merge` 實際合併的對象一致。
+- **批次實作者確認不在 main 上**：改用清單內的 `git rev-parse --symbolic-full-name HEAD` 比 `refs/heads/main`。
+- **測試**：關卡的每一條擋下與詢問都有一項推送在前面的測試（推送遮不住別的規則）；有同名 tag 時照樣認得分支、照樣對得上章；已蓋章的分支加上沒蓋章的提交一起合併要擋下。每一項都有對應的反向檢查。
+- **待辦補回與補充**：批次 7 一度把與推送無關的關卡漏洞連同重做關卡的待辦刪掉，補回成「關卡已知、還沒修的寫法」，並補上審查實測到的同類寫法。

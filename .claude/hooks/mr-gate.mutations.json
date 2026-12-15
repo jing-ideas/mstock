@@ -1509,6 +1509,15 @@
           "        stamp_ok \"$tok\" \"refs/heads/$tok\" || missing=\"$missing $tok\""
         ]
       ]
+    },
+    {
+      "name": "合併的參數只認分支（沒蓋章的 SHA 跟著已蓋章的分支一起合併時放行）",
+      "replace": [
+        [
+          "      if git rev-parse --verify -q \"$tok^{commit}\" >/dev/null 2>&1; then",
+          "      if git rev-parse --verify -q \"refs/heads/$tok^{commit}\" >/dev/null 2>&1; then"
+        ]
+      ]
     }
   ]
 }
