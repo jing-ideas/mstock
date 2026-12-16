@@ -1,0 +1,23 @@
+## 一個指令跑完所有 e2e 案例
+案例放在 tests/e2e/，蓋章時由 scripts/verify-full.sh 自動執行。
+
+$ scripts/e2e.sh
+    通過  dashboard-demo.sh
+  e2e：1 個案例全部通過
+
+看板壞掉時 e2e 會失敗：在目前提交的另一份複本裡，把首頁的「觀察名單」標題改掉，再跑一次。
+$ scripts/e2e.sh   # 在改壞的複本裡
+  畫面上看不到預期的文字：觀察名單
+  e2e：1 個案例中有 1 個失敗
+  結束碼不是 0，失敗的原因指出畫面上少了「觀察名單」。
+
+蓋章時跑的完整檢查（.claude/mr.conf）：
+  BASELINE_CMD="scripts/verify-full.sh"
+它依序執行：scripts/verify.sh、下列審查機制的自我測試（明列，缺檔算失敗；版本庫裡有沒列進清單的 *.test.sh 也算失敗）、scripts/e2e.sh。每一步都在清空的環境裡執行，呼叫者設的環境變數傳不進去。
+  .claude/skills/mr/consult-agy.test.sh
+  .claude/skills/mr/mutate.test.sh
+  .claude/skills/mr/serve.test.sh
+  .claude/skills/mr/shot.test.sh
+  scripts/e2e.test.sh
+  scripts/verify-full.test.sh
+  scripts/verify.test.sh

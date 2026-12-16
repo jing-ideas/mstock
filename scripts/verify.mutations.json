@@ -28,8 +28,8 @@
       "name": "列不出檔案時當成沒事",
       "replace": [
         [
-          "bad \"無法列出版本庫的檔案\"; printf",
-          ": \"無法列出版本庫的檔案\"; printf"
+          "bad \"無法列出版本庫的檔案\"; show <",
+          ": \"無法列出版本庫的檔案\"; show <"
         ]
       ]
     },
@@ -82,8 +82,8 @@
       "name": "只檢查根目錄的 data、logs、reports",
       "replace": [
         [
-          "'(^|/)(data|logs|reports)/'",
-          "'^(data|logs|reports)/'"
+          "    seg=${rest%%/*}\n    if [[ $seg == data ||",
+          "    seg=${rest%%/*}; rest=$seg\n    if [[ $seg == data ||"
         ]
       ]
     },
@@ -93,6 +93,249 @@
         [
           "-- '*.sh' '.claude/mr.conf' 2>&1); rc=$?",
           "-- '*.sh' 2>&1); rc=$?"
+        ]
+      ]
+    },
+    {
+      "name": "關卡自我測試缺檔時當成沒事",
+      "replace": [
+        [
+          "else\n  bad \"找不到關卡自我測試 .claude/hooks/mr-gate.test.sh（沒有這個測試，就不知道關卡有沒有被弄壞）\"\nfi",
+          "fi"
+        ]
+      ]
+    },
+    {
+      "name": "關卡自我測試沒有通過時當成通過",
+      "replace": [
+        [
+          "  else bad \"關卡自我測試沒有通過\"; printf",
+          "  else ok \"關卡自我測試沒有通過\"; printf"
+        ]
+      ]
+    },
+    {
+      "name": "略過關卡自我測試時不印出「略過」",
+      "replace": [
+        [
+          "  skip \"關卡自我測試\" \"已要求略過\"",
+          "  :"
+        ]
+      ]
+    },
+    {
+      "name": "列版本庫的檔案不用 -z，也不關 core.quotePath",
+      "replace": [
+        [
+          "git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >\"$lsdir/files\"",
+          "git ls-files --cached --others --exclude-standard >\"$lsdir/files\""
+        ]
+      ]
+    },
+    {
+      "name": "列版本庫的檔案只關 core.quotePath、不用 -z",
+      "replace": [
+        [
+          "git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >\"$lsdir/files\"",
+          "git -c core.quotePath=false ls-files --cached --others --exclude-standard >\"$lsdir/files\""
+        ]
+      ]
+    },
+    {
+      "name": "建不出暫存資料夾時當成沒事",
+      "replace": [
+        [
+          "    bad \"無法建立暫存資料夾，列不出版本庫的檔案\"",
+          "    : \"無法建立暫存資料夾，列不出版本庫的檔案\""
+        ]
+      ]
+    },
+    {
+      "name": "不在 git 版本庫裡時略過 Shell 腳本檢查",
+      "replace": [
+        [
+          "  bad \"Shell 腳本檢查：這裡不是 git 版本庫（或找不到 git），無法執行這項檢查\"",
+          "  skip \"Shell 腳本檢查\" \"這裡不是 git 版本庫\""
+        ]
+      ]
+    },
+    {
+      "name": "不在 git 版本庫裡時略過機密檢查",
+      "replace": [
+        [
+          "  bad \"機密檢查：這裡不是 git 版本庫（或找不到 git），無法確認有沒有金鑰、.env 或資料庫進版本庫\"",
+          "  skip \"機密檢查\" \"這裡不是 git 版本庫\""
+        ]
+      ]
+    },
+    {
+      "name": "沒有 src/ 時略過下單程式碼與廠商名稱檢查",
+      "replace": [
+        [
+          "  bad \"找不到 src/ 目錄，無法檢查下單程式碼與廠商名稱（這個專案一定有 src/）\"",
+          "  skip \"下單程式碼與廠商名稱檢查\" \"還沒有 src/ 目錄\""
+        ]
+      ]
+    },
+    {
+      "name": "沒有 pyproject.toml 時略過 ruff 與 pytest",
+      "replace": [
+        [
+          "  bad \"找不到 pyproject.toml，無法執行 ruff 與 pytest（這個專案一定有）\"",
+          "  skip \"靜態檢查與測試\" \"還沒有 pyproject.toml\""
+        ]
+      ]
+    },
+    {
+      "name": "下單程式碼的搜尋出錯時當成通過",
+      "replace": [
+        [
+          "  else bad \"下單程式碼檢查本身執行失敗\"",
+          "  else ok \"下單程式碼檢查本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "廠商名稱的搜尋出錯時當成通過",
+      "replace": [
+        [
+          "  else bad \"廠商名稱檢查本身執行失敗\"",
+          "  else ok \"廠商名稱檢查本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "pytest 沒有通過時當成通過",
+      "replace": [
+        [
+          "    else bad \"測試沒有全部通過\"; printf",
+          "    else ok \"測試沒有全部通過\"; printf"
+        ]
+      ]
+    },
+    {
+      "name": ".env 的比對區分大小寫",
+      "replace": [
+        [
+          "env_path() (\n  shopt -s nocasematch",
+          "env_path() (\n  :"
+        ]
+      ]
+    },
+    {
+      "name": "資料夾的比對區分大小寫",
+      "replace": [
+        [
+          "data_path() (\n  shopt -s nocasematch",
+          "data_path() (\n  :"
+        ]
+      ]
+    },
+    {
+      "name": ".env.example 的例外改成只看結尾",
+      "replace": [
+        [
+          "[[ $seg == .env.example ]]",
+          "[[ $seg == *.env.example ]]"
+        ]
+      ]
+    },
+    {
+      "name": ".env.example 的例外連資料夾名稱也放行",
+      "replace": [
+        [
+          "if [ \"$seg\" = \"$rest\" ] && [[ $seg == .env.example ]]; then exit 1; fi",
+          "if [[ $seg == .env.example ]]; then exit 1; fi"
+        ]
+      ]
+    },
+    {
+      "name": ".env 只看最後一段、不看資料夾",
+      "replace": [
+        [
+          "    seg=${rest%%/*}\n    if [ \"$seg\" = \"$rest\" ] && [[ $seg == .env.example ]]",
+          "    seg=${rest%%/*}; rest=$seg\n    if [ \"$seg\" = \"$rest\" ] && [[ $seg == .env.example ]]"
+        ]
+      ]
+    },
+    {
+      "name": "逐筆讀取改成按換行讀",
+      "replace": [
+        [
+          "while IFS= read -r -d '' f || [ -n \"$f\" ]; do",
+          "while IFS= read -r f || [ -n \"$f\" ]; do"
+        ]
+      ]
+    },
+    {
+      "name": "列不出清單時不印 .env 檢查的失敗",
+      "replace": [
+        [
+          "    bad \".env 檔的檢查沒有執行：沒有版本庫的檔案清單，無法確認\"",
+          "    :"
+        ]
+      ]
+    },
+    {
+      "name": "列不出清單時不印資料檢查的失敗",
+      "replace": [
+        [
+          "    bad \"資料庫、執行紀錄、報告的檢查沒有執行：沒有版本庫的檔案清單，無法確認\"",
+          "    :"
+        ]
+      ]
+    },
+    {
+      "name": "列不出清單時照樣印通過",
+      "replace": [
+        [
+          "  if [ \"$listed\" != yes ]; then",
+          "  if false; then"
+        ]
+      ]
+    },
+    {
+      "name": "顯示檔名時不換掉控制字元",
+      "replace": [
+        [
+          "show()    { LC_ALL=C tr '\\000-\\010\\013-\\037\\177' '?' | LC_ALL=C sed",
+          "show()    { LC_ALL=C sed"
+        ]
+      ]
+    },
+    {
+      "name": "下單程式碼的檢查印出整行原始碼",
+      "replace": [
+        [
+          "file_line() { cut -d: -f1-2; }",
+          "file_line() { cat; }"
+        ]
+      ]
+    },
+    {
+      "name": "廠商名稱的第二段過濾出錯時當成通過",
+      "replace": [
+        [
+          "    else bad \"廠商名稱的第二段過濾本身執行失敗\"",
+          "    else ok \"廠商名稱的第二段過濾本身執行失敗\""
+        ]
+      ]
+    },
+    {
+      "name": "廠商名稱的第二段過濾把任何非 0 當成通過",
+      "replace": [
+        [
+          "    if [ \"$rc\" -eq 1 ]; then ok \"廠商名稱只出現在 providers/ 裡\"\n    elif [ \"$rc\" -eq 0 ]; then bad \"廠商名稱出現在 providers/ 以外\"",
+          "    if [ \"$rc\" -ne 0 ]; then ok \"廠商名稱只出現在 providers/ 裡\"\n    elif [ \"$rc\" -eq 0 ]; then bad \"廠商名稱出現在 providers/ 以外\""
+        ]
+      ]
+    },
+    {
+      "name": "環境裡的 CDPATH 會讓 cd 跑到別的資料夾",
+      "replace": [
+        [
+          "CDPATH= cd -- \"$(dirname -- \"$0\")/..\"",
+          "cd -- \"$(dirname -- \"$0\")/..\""
         ]
       ]
     }

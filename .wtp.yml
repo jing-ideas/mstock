@@ -1,0 +1,12 @@
+# wtp 的設定：用 `wtp add -b <分支> main` 建立 worktree 時套用。
+# 不複製也不連結任何檔案：`.env`（金鑰）與真實資料只留在主資料夾，
+# worktree 一律用示範資料開發。建好之後只做一件事：各自安裝自己的 `.venv`。
+# 已在 wtp v2.11.1 實測：用這份設定建立的 worktree 有 `.venv`、沒有 `.env`，
+# `wtp remove --with-branch` 會連分支一起刪掉。
+version: "1.0"
+defaults:
+  base_dir: "../mstock-worktrees"
+hooks:
+  post_create:
+    - type: command
+      command: "uv sync --frozen --quiet"

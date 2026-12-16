@@ -23,7 +23,7 @@ def main() -> None:
     """美股盯盤與復盤看板。"""
 
 
-def streamlit_command(port: int, open_browser: bool) -> list[str]:
+def streamlit_command(port: int | None, open_browser: bool) -> list[str]:
     """啟動看板的指令。用 stockwatch.dashboard.serve 啟動 Streamlit，參數與 streamlit 相同。
 
     - 只綁本機（127.0.0.1），區域網路上的其他電腦連不到。
@@ -33,7 +33,10 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
       即 DNS rebinding）；跨網站的保護（CORS、XSRF）明確打開，不受其他設定檔影響。
     - 工具列只留最少的選項：拿掉連到 Streamlit 雲端服務的「Deploy」按鈕。
     - 不監看程式檔案的變動：使用者不改程式，也省掉 Streamlit 建議安裝監看套件的提示。
+    - 連接埠：使用者指定了才傳 --server.port。沒指定就不傳，讓 Streamlit 從 8501 開始自己找空的；
+      一律傳 8501 的話，Streamlit 會當成使用者明確指定的，被占用時直接結束，不會改用下一個。
     """
+    port_option = ["--server.port", str(port)] if port is not None else []
     return [
         sys.executable,
         "-m",
@@ -42,8 +45,7 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
         str(APP_PATH),
         "--server.address",
         "127.0.0.1",
-        "--server.port",
-        str(port),
+        *port_option,
         "--server.headless",
         "false" if open_browser else "true",
         "--browser.gatherUsageStats",
@@ -68,7 +70,9 @@ def streamlit_command(port: int, open_browser: bool) -> list[str]:
 @app.command()
 def dashboard(
     demo: bool = typer.Option(False, "--demo", help="用示範資料（虛構）打開看板。"),
-    port: int = typer.Option(8501, help="看板的連接埠。"),
+    port: int | None = typer.Option(
+        None, help="看板的連接埠。沒有指定時從 8501 開始，被占用就自動改用下一個空的；有指定就只用那一個。"
+    ),
     open_browser: bool = typer.Option(True, "--browser/--no-browser", help="是否自動打開瀏覽器。"),
 ) -> None:
     """打開看板。目前只有示範資料，要加 --demo。"""

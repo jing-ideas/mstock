@@ -32,19 +32,51 @@
 
 ## 高風險路徑
 
-變更碰到以下任何一項就是高風險，必須在 MR 說明裡特別標出並用白話解釋。
+變更碰到以下任何一項就是高風險，必須在 MR 說明裡特別標出並用白話解釋。分兩層，層級決定這一批的審查檔位。MR 說明的風險等級：碰到任何一層就標「高」；都沒碰到但有 standard 的批次標「中」；只有 quick 的批次標「低」。
 
-- `.env*`、金鑰的讀取、任何對外請求的主機設定
+**第一層（檔位 deep）**
+
+預設擋下：`src/`、`tests/`、`docs/` 以外的所有檔案都是第一層，沒列到的也算。包括根目錄、`.claude/`、`scripts/`、`.github/` 底下的檔案，以及各種設定檔（`pyproject.toml`、`pytest.ini`、`ruff.toml`、`.gitignore`、`.wtp.yml`、`.mcp.json` 等）。唯一的例外是說明文件：根目錄的 `*.md`（歸第二層的見下，其餘算一般），以及 `.claude/skills/**/*.md`、`.claude/agents/*.md`（歸第二層，frontmatter 的規則見下）。但 frontmatter 的 `tools` 含 Bash、Edit 或 Write 的子代理定義，整份都是第一層：正文寫的可執行與禁止清單，就是它實際的權限。
+
+`src/`、`tests/`、`docs/` 裡也算第一層的：
+
+- `.env*`、金鑰的讀取、任何對外請求與主機設定（例如 `providers/` 裡的連線設定）
 - `migrations/`，以及任何刪除或改寫既有資料的程式
 - `engine/metrics*`、`engine/rules*`、`portfolio/`：公式、規則與損益
 - 新增或升級相依套件
-- 審查機制本身：`.claude/`、`CLAUDE.md`、`REVIEW.md`、`VERIFY.md`、`scripts/verify*.sh`
+- 任何 `conftest.py`、`tests/e2e/`、任何 `*.mutations.json`
+
+**第二層（檔位至少 standard，不能用 quick）**
+
+- 工作流的說明文件：`REVIEW.md`、`VERIFY.md`、`.claude/skills/**/*.md`、`.claude/agents/*.md`，以及 `docs/plans/` 底下的方案（它決定實作者能執行什麼）。
+- 代理會自動載入的指示檔，任何位置都算：`CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md`。
+- 這些檔案開頭的 frontmatter 只有 `name`、`description` 的文字改動算第二層；其他任何欄位（`tools`、`model`、`effort`、`permissionMode`、`hooks`、`allowed-tools` 等，含新增的欄位）改到就是第一層。
 
 審查機制裡的防護規則（關卡、基線檢查的守衛），預設方向必須是擋下或詢問，只放行明確認得的情況。下面三種寫法要回報為重要：
 
 - 列舉危險的情況，沒列到的就放行。寫法是列舉不完的，每補一種就漏掉另一種。
 - 前提不成立時安靜地略過，例如要用的工具或腳本不存在就不檢查。
-- 只拿輸入的一部分來判斷「認得」，其餘部分不看。例如推送規則只看到第一個重導向為止，後面接的 `--force` 就沒被檢查到。「認得」必須是整個輸入都認得，包括前後會改變它意思的東西（環境變數、選項、設定）。
+- 只拿輸入的一部分來判斷「認得」，其餘部分不看。例如合併規則只檢查第一個分支名，後面接的另一個分支就沒被檢查到。「認得」必須是整個輸入都認得，包括前後會改變它意思的東西（環境變數、選項、設定）。
+
+## 檔位與審查者
+
+每一批依它碰到的最高一層決定檔位，一批同時有不同檔位的檔案時取最高的，拿不準就往高的判。審查者同時啟動，範圍是這一批的提交。審查只用 Claude，不送給 Gemini（它只在開工時另出一份方案）。
+
+| 檔位 | 什麼樣的批次 | 審查者 |
+| --- | --- | --- |
+| deep | 碰到第一層 | `code-review xhigh`（Opus）、`security-review`、`verification-auditor`（批次模式，含反向檢查） |
+| standard | 一般功能與修正；碰到第二層 | `code-review xhigh`（Opus）、`verification-auditor`（批次模式） |
+| quick | 這一批的每個檔案都在下面的放行清單上，而且沒有一個在第一、二層 | `quick-reviewer`（Sonnet，唯讀） |
+
+**quick 放行清單**：只有這些，不在清單上就不是 quick。審查者要逐檔對照，「不在第一、二層」與「在清單上」兩個條件都要成立。
+
+- 新增的單元測試（不含 `conftest.py`、`tests/e2e/`）
+- `docs/` 底下的說明文件（驗收腳本不算）
+- 工具產生的純格式調整（例如 `ruff format`）
+
+明確不放行：程式碼的註解與 docstring（`# noqa`、shebang、會顯示成 `--help` 的 docstring、把程式碼註解掉，都會改變行為）、使用者看得到的畫面或報告文字、改名、修改或刪除既有的測試（測試可能被改鬆）。
+
+任何檔位，只要碰到金鑰、對外請求、SQL 組字串、子行程、刪除檔案，就加跑 `security-review`。不要自動使用 `max` 或 `ultra` 等級。
 
 ## 略過的路徑
 

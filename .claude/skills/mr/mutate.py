@@ -50,13 +50,19 @@ def repo_root() -> Path:
     return Path(out.stdout.strip())
 
 
-def scratch_base(spec: dict) -> Path:
+def scratch_base(root: Path, spec: dict) -> Path:
     """暫存副本放在固定的位置並重複使用，不是每次換一個新的資料夾。
 
     有些工具會依檔案的路徑建立快取（uv 為每個腳本路徑各建一份執行環境）。
     每次都換新路徑，快取就會隨著反向檢查的次數無止境地增加。
+
+    位置由「版本庫的位置」加上「被改壞的檔案」決定。只看檔案的相對路徑的話，
+    同一個版本庫的兩個 worktree 同時對同一個檔案做反向檢查，會搶同一個位置，
+    後開始的那個被誤判成「另一個反向檢查正在執行」。
+    兩段之間用 NUL 隔開：路徑與檔名都不可能含有 NUL，所以不同的（位置，檔案）不會拼出同一個字串。
+    用冒號的話，位置 /a:b 加檔案 c，與位置 /a 加檔案 b:c，拼出來是一樣的。
     """
-    key = hashlib.sha1(spec["source"].encode("utf-8")).hexdigest()[:8]
+    key = hashlib.sha1(f"{root.resolve()}\0{spec['source']}".encode("utf-8")).hexdigest()[:8]
     return Path(tempfile.gettempdir()) / f"mutate-{key}"
 
 
@@ -159,7 +165,7 @@ def main(argv: list[str]) -> int:
     mutations = [m for m in spec["mutations"] if not args.only or args.only in m["name"]]
 
     jobs = args.jobs or spec.get("jobs", 1)
-    base = scratch_base(spec)
+    base = scratch_base(root, spec)
     if not claim(base):
         print(f"另一個反向檢查正在對 {spec['source']} 執行（暫存位置 {base}）。等它跑完再試。")
         return 2
